@@ -96,10 +96,10 @@ WEEKDAY_FACTORS = {
     "일": Decimal("1.00"),
 }
 
-# 진열 순위 가중치: 1순위, 2순위, 3순위, 나머지 상품
-DISPLAY_FACTORS = {
-    1: Decimal("1.00"),
-    2: Decimal("0.80"),
-    3: Decimal("0.60"),
-    "other": Decimal("0.40"),
-}
+# 진열 순위 가중치: [1순위, 2순위, 3순위, 나머지 상품]
+DISPLAY_FACTORS = [
+    Decimal("1.00"),
+    Decimal("0.80"),
+    Decimal("0.60"),
+    Decimal("0.40"),
+]
