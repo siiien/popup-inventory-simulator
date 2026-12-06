@@ -1,69 +1,203 @@
-"""Simulation 클래스.
+"""Simulation 클래스
 
-날씨, 기온, 요일과 진열 순위를 반영한 수요 계산과 7일간의 판매 진행을 담당한다.
-사용자가 매일 선택한 상위 3개 상품의 진열 순위에 따라 수요를 계산하고,
-재고를 반영한 실제 판매량과 매출을 기록해 최종 총매출을 집계한다.
+- 날씨, 기온, 요일과 진열 순위를 반영한 수요 계산과 7일간의 판매 진행 담당
+- 사용자가 매일 선택한 상위 3개 상품의 진열 순위에 따라 수요 계산
+- 재고를 반영한 실제 판매량과 매출을 기록해 최종 총매출 집계
+- GUI에 상품 객체 목록, 당일 정보, 재고와 수용량을 전달하는 조회 메서드 제공
 """
+
+from decimal import Decimal, ROUND_HALF_UP
 
 
 class Simulation:
     def __init__(self, products, inventory, weather_schedule, temperature_schedule,
                  weekday_schedule, weekday_factors, display_factors):
-        self.products = products                  # 상품 6개의 Product 객체 리스트
-        self.inventory = inventory                # Inventory 객체
-        self.weather_schedule = weather_schedule  # 7일간 미리 정한 날씨 목록
-        self.temperature_schedule = temperature_schedule  # 7일간 낮 최고기온(°C)과 기온 구간 목록
-        self.weekday_schedule = weekday_schedule  # 금요일부터 목요일까지의 요일 목록
-        self.weekday_factors = weekday_factors    # 요일 수요 가중치
-        self.display_factors = display_factors    # 진열 순위 가중치
-        self.current_day = 0                      # 0~6: 진행 일차, 7: 운영 종료
-        self.daily_results = []                   # 일별 결과 기록
+        self._products = products                  # 상품 6개의 Product 객체 리스트
+        self._inventory = inventory                # Inventory 객체
+        self._weather_schedule = weather_schedule  # 7일간 미리 정한 날씨 목록
+        self._temperature_schedule = temperature_schedule  # 7일간 낮 최고기온(°C)과 기온 구간 목록
+        self._weekday_schedule = weekday_schedule  # 금요일부터 목요일까지의 요일 목록
+        self._weekday_factors = weekday_factors    # 요일 수요 가중치
+        self._display_factors = display_factors    # [1순위, 2순위, 3순위, 나머지 상품] 진열 순위 가중치
+        self._current_day = 0                      # 0~6: 진행 일차, 7: 운영 종료
+        self._daily_results = []                   # 일별 결과 기록
 
     def start(self, allocation):
-        """초기 재고 배분을 검증하고 창고에서 팝업스토어로 재고를 이동한 뒤 운영을 시작한다."""
-        # TODO: 구현
-        pass
+        """초기 재고 배분 검증 후 창고에서 팝업스토어로 재고 이동, 운영 시작
+
+        - 검증은 Inventory.allocateStock 내부의 validateAllocation에서 수행
+        - 잘못된 배분: ValueError 발생
+        """
+        self._inventory.allocateStock(allocation)
 
     def validateDisplayOrder(self, order):
-        """상품 ID 3개를 선택했는지, 중복되거나 등록되지 않은 상품이 있는지 확인한다."""
-        # TODO: 구현
-        pass
+        """진열 순위 검증
+
+        - 상품 ID 3개를 선택했는지
+        - 중복된 상품이 없는지
+        - 등록되지 않은 상품이 없는지
+        - 통과 시 True 반환, 실패 시 ValueError 발생
+        """
+        if order is None or len(order) != 3 or any(product_id is None for product_id in order):
+            raise ValueError("1·2·3순위 상품을 모두 선택해야 함")
+        if len(set(order)) != 3:
+            raise ValueError(f"진열 순위에 중복된 상품 존재 ({', '.join(order)})")
+
+        product_ids = [product.getProductId() for product in self._products]
+        for product_id in order:
+            if product_id not in product_ids:
+                raise ValueError(f"등록되지 않은 상품 ID ({product_id})")
+
+        return True
 
     def generateDemand(self, order):
-        """기본 일일 수요량 × 날씨 가중치 × 기온 가중치 × 요일 가중치 × 진열 순위 가중치를 계산해
-        당일 상품별 수요를 반환한다.
+        """당일 상품별 수요 반환
 
-        모든 값을 Decimal로 계산하고 마지막에 한 번만 ROUND_HALF_UP으로 반올림한다.
+        - 기본 일일 수요량 × 날씨 가중치 × 기온 가중치 × 요일 가중치 × 진열 순위 가중치
+        - 가중치는 Decimal 값으로 곱셈 후 ROUND_HALF_UP으로 한 번만 정수 반올림 (예: 2.5 → 3)
+        - 계산 전 validateDisplayOrder로 진열 순위 재검증
+        - 반환값: {상품 ID: 수요}
         """
-        # TODO: 구현
-        pass
+        self.validateDisplayOrder(order)
+        day_info = self.getDayInfo()
+        weekday_factor = self._weekday_factors[day_info["weekday"]]
+
+        demand = {}
+        for product in self._products:
+            product_id = product.getProductId()
+            if product_id in order:
+                display_factor = self._display_factors[order.index(product_id)]
+            else:
+                display_factor = self._display_factors[-1]
+
+            value = (
+                Decimal(product.getBaseDemand())
+                * product.getWeatherFactor(day_info["weather"])
+                * product.getTemperatureFactor(day_info["temperature_band"])
+                * weekday_factor
+                * display_factor
+            )
+            demand[product_id] = int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+        return demand
 
     def simulateDay(self, order):
-        """하루 영업을 진행한다.
+        """하루 영업 진행
 
-        진열 순위를 검증한 뒤 당일 수요와 실제 판매량을 계산하고 재고를 차감한다.
-        매출, 품절로 놓친 판매량과 잔여 재고를 기록한 뒤 다음 일차로 이동한다.
-        마지막 날에는 기록을 마친 뒤 잔여 재고를 창고로 반환한다.
+        - 진열 순위 검증 후 당일 수요와 실제 판매량 계산, 재고 차감
+        - 매출, 품절로 놓친 판매량과 잔여 재고 기록 후 다음 일차로 이동
+        - 마지막 날: 기록 후 잔여 재고를 창고로 반환
+        - 운영 종료 후 호출: ValueError 발생
+        - 반환값: 당일 결과 dict (_daily_results에 저장하는 기록과 동일)
         """
-        # TODO: 구현
-        pass
+        if self.isFinished():
+            raise ValueError("7일간의 운영이 이미 종료됨")
+
+        self.validateDisplayOrder(order)
+        day_info = self.getDayInfo()
+        demand = self.generateDemand(order)
+
+        sold = {}
+        lost = {}
+        revenue = {}
+        remaining = {}
+        for product in self._products:
+            product_id = product.getProductId()
+            sold[product_id] = self._inventory.sell(product_id, demand[product_id])
+            lost[product_id] = demand[product_id] - sold[product_id]
+            revenue[product_id] = sold[product_id] * product.getPrice()
+            remaining[product_id] = self._inventory.getStock(product_id)
+
+        result = {
+            **day_info,
+            "order": list(order),
+            "demand": demand,
+            "sold": sold,
+            "lost": lost,
+            "revenue": revenue,
+            "remaining": remaining,
+            "total_revenue": sum(revenue.values()),
+        }
+        self._daily_results.append(result)
+        self._current_day += 1
+
+        if self.isFinished():
+            self._inventory.returnStock()
+
+        return result
 
     def isFinished(self):
-        """7일간의 운영 종료 여부를 확인한다."""
-        # TODO: 구현
-        pass
+        """7일간의 운영 종료 여부 반환"""
+        return self._current_day >= len(self._weekday_schedule)
 
     def getFinalResults(self):
-        """7일간의 총매출, 상품별 누적 판매량, 품절로 놓친 판매량과
-        창고 반환 전 잔여 재고를 집계한다."""
-        # TODO: 구현
-        pass
+        """7일간의 운영 결과 집계
+
+        - total_revenue: 총매출
+        - sold: 상품별 누적 판매량
+        - lost: 상품별 품절로 놓친 판매량
+        - remaining: 상품별 창고 반환 전 잔여 재고 (마지막 영업일 종료 시점)
+        """
+        product_ids = [product.getProductId() for product in self._products]
+        sold = {product_id: 0 for product_id in product_ids}
+        lost = {product_id: 0 for product_id in product_ids}
+        for result in self._daily_results:
+            for product_id in product_ids:
+                sold[product_id] += result["sold"][product_id]
+                lost[product_id] += result["lost"][product_id]
+
+        if self._daily_results:
+            remaining = dict(self._daily_results[-1]["remaining"])
+        else:
+            remaining = {product_id: self._inventory.getStock(product_id) for product_id in product_ids}
+
+        return {
+            "total_revenue": sum(result["total_revenue"] for result in self._daily_results),
+            "sold": sold,
+            "lost": lost,
+            "remaining": remaining,
+        }
 
     def restart(self):
-        """재고, 진행 일차와 일별 결과를 초기화한다.
+        """재고, 진행 일차와 일별 결과 초기화
 
-        날씨, 기온, 요일과 기본 수요 조건은 유지하며,
-        이후 선택하는 진열 순위에 따라 수요를 다시 계산한다.
+        - 날씨, 기온, 요일과 기본 수요 조건 유지
+        - 이후 선택하는 진열 순위에 따라 수요 재계산
         """
-        # TODO: 구현
-        pass
+        self._inventory.reset()
+        self._current_day = 0
+        self._daily_results = []
+
+    def getProducts(self):
+        """Product 객체 리스트 반환"""
+        return list(self._products)
+
+    def getDayInfo(self):
+        """현재 일차 정보 반환
+
+        - day(1~7), weekday, weather, temperature(°C), temperature_band
+        - 운영 종료 후 호출: ValueError 발생
+        """
+        if self.isFinished():
+            raise ValueError("7일간의 운영이 이미 종료됨")
+
+        temperature, temperature_band = self._temperature_schedule[self._current_day]
+        return {
+            "day": self._current_day + 1,
+            "weekday": self._weekday_schedule[self._current_day],
+            "weather": self._weather_schedule[self._current_day],
+            "temperature": temperature,
+            "temperature_band": temperature_band,
+        }
+
+    def getStock(self, product_id):
+        """해당 상품의 팝업스토어 재고량 반환"""
+        return self._inventory.getStock(product_id)
+
+    def getWarehouseStock(self, product_id):
+        """해당 상품의 창고 재고량 반환"""
+        return self._inventory.getWarehouseStock(product_id)
+
+    def getCapacity(self):
+        """팝업스토어 총 수용량 반환"""
+        return self._inventory.getCapacity()
