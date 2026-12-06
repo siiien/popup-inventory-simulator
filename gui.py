@@ -42,7 +42,7 @@ class ApplicationGUI:
     def showDailyScreen(self):
         """일별 운영 화면을 구성한다.
 
-        - 당일 날씨·요일·현재 재고
+        - 당일 날씨·기온·요일·현재 재고
         - 1·2·3순위 상품을 고르는 선택란 3개 (gr.Dropdown)
         - 하루 진행 버튼
         - 일별 운영 결과 표

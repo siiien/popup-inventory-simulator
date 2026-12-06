@@ -1,17 +1,18 @@
 """Simulation 클래스.
 
-날씨, 요일과 진열 순위를 반영한 수요 계산과 7일간의 판매 진행을 담당한다.
+날씨, 기온, 요일과 진열 순위를 반영한 수요 계산과 7일간의 판매 진행을 담당한다.
 사용자가 매일 선택한 상위 3개 상품의 진열 순위에 따라 수요를 계산하고,
 재고를 반영한 실제 판매량과 매출을 기록해 최종 총매출을 집계한다.
 """
 
 
 class Simulation:
-    def __init__(self, products, inventory, weather_schedule, weekday_schedule,
-                 weekday_factors, display_factors):
+    def __init__(self, products, inventory, weather_schedule, temperature_schedule,
+                 weekday_schedule, weekday_factors, display_factors):
         self.products = products                  # 상품 6개의 Product 객체 리스트
         self.inventory = inventory                # Inventory 객체
         self.weather_schedule = weather_schedule  # 7일간 미리 정한 날씨 목록
+        self.temperature_schedule = temperature_schedule  # 7일간 낮 최고기온(°C)과 기온 구간 목록
         self.weekday_schedule = weekday_schedule  # 금요일부터 목요일까지의 요일 목록
         self.weekday_factors = weekday_factors    # 요일 수요 가중치
         self.display_factors = display_factors    # 진열 순위 가중치
@@ -29,7 +30,7 @@ class Simulation:
         pass
 
     def generateDemand(self, order):
-        """기본 일일 수요량 × 날씨 가중치 × 요일 가중치 × 진열 순위 가중치를 계산해
+        """기본 일일 수요량 × 날씨 가중치 × 기온 가중치 × 요일 가중치 × 진열 순위 가중치를 계산해
         당일 상품별 수요를 반환한다.
 
         모든 값을 Decimal로 계산하고 마지막에 한 번만 ROUND_HALF_UP으로 반올림한다.
@@ -61,7 +62,7 @@ class Simulation:
     def restart(self):
         """재고, 진행 일차와 일별 결과를 초기화한다.
 
-        날씨, 요일과 기본 수요 조건은 유지하며,
+        날씨, 기온, 요일과 기본 수요 조건은 유지하며,
         이후 선택하는 진열 순위에 따라 수요를 다시 계산한다.
         """
         # TODO: 구현
