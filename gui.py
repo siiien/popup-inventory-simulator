@@ -32,7 +32,7 @@ FINAL_HEADERS = ["상품 ID", "상품명", "누적 판매량", "품절로 놓친
 SALES_HOURS = [11, 12, 13, 14, 15, 16, 17, 18, 19]
 HOURLY_DEMAND_RATIOS = [6, 14, 14, 8, 8, 10, 14, 16, 10]
 # 연출 단계 간격 (초)
-ANIMATION_STEP_SECONDS = 0.3
+ANIMATION_STEP_SECONDS = 0.6
 
 
 def _formatWon(amount):
