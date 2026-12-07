@@ -27,6 +27,17 @@ def _formatWon(amount):
     return f"{amount:,}원"
 
 
+def _allocationSummaryText(total, capacity):
+    """배분 합계와 남은 수량 문구 반환
+
+    - 수용량 이하: "배분 합계: 300개 / 1,000개 · 남은 수량: 700개"
+    - 수용량 초과: "배분 합계: 1,050개 / 1,000개 · 50개 초과"
+    """
+    if total <= capacity:
+        return f"**배분 합계: {total:,}개 / {capacity:,}개 · 남은 수량: {capacity - total:,}개**"
+    return f"**배분 합계: {total:,}개 / {capacity:,}개 · {total - capacity:,}개 초과**"
+
+
 def _screenUpdates(screen):
     """화면 번호에 해당하는 화면 영역만 표시하는 3개 화면의 표시 여부 반환"""
     return tuple(
@@ -119,6 +130,7 @@ class ApplicationGUI:
         self._screen_state = None       # 세션별 화면 번호 gr.State
         self._allocation_screen = None  # 초기 재고 배분 화면 영역
         self._allocation_inputs = []    # 상품별 배분 수량 입력란 6개 (상품 순서)
+        self._allocation_summary = None # 배분 합계·남은 수량 문구
         self._start_button = None
         self._daily_screen = None       # 일별 운영 화면 영역
         self._day_info = None           # 당일 일차·요일·날씨·기온
@@ -138,7 +150,7 @@ class ApplicationGUI:
         - 상품 카드 6개 (3개씩 2줄): 이미지, 상품명·판매 가격·초기 창고 재고, 배분 수량 입력란
         - 이미지 파일이 없으면 이미지 칸 비움
         - 배분 수량 입력란: gr.Number(precision=0)으로 정수 입력, 기본값 0
-        - 팝업스토어 수용량, 시작 버튼
+        - 배분 합계·남은 수량 문구 (입력할 때마다 갱신), 시작 버튼
         """
         products = self._simulation.getProducts()
         with gr.Column(visible=(self._current_screen == ALLOCATION_SCREEN)) as screen:
@@ -162,7 +174,9 @@ class ApplicationGUI:
                             self._allocation_inputs.append(
                                 gr.Number(label="배분 수량", value=0, precision=0)
                             )
-            gr.Markdown(f"**팝업스토어 수용량: {self._simulation.getCapacity():,}개**")
+            self._allocation_summary = gr.Markdown(
+                _allocationSummaryText(0, self._simulation.getCapacity())
+            )
             self._start_button = gr.Button("시작", variant="primary")
         self._allocation_screen = screen
 
@@ -209,6 +223,25 @@ class ApplicationGUI:
             )
             self._restart_button = gr.Button("다시 시작", variant="primary")
         self._result_screen = screen
+
+    def handleAllocationChange(self, simulation, *allocation_values):
+        """배분 수량 입력 변경 이벤트 처리
+
+        - 음수 입력란은 0으로 변경, gr.Warning 안내
+        - 빈 입력란은 0개로 계산
+        - 반환 순서: 배분 수량 6개 (음수만 0, 나머지는 갱신 생략), 배분 합계·남은 수량 문구
+        """
+        product_ids = [product.getProductId() for product in simulation.getProducts()]
+        input_updates = []
+        total = 0
+        for product_id, value in zip(product_ids, allocation_values):
+            if value is not None and value < 0:
+                gr.Warning(f"{product_id}: 배분 수량은 0 이상만 입력 가능 (0으로 변경)")
+                input_updates.append(0)
+            else:
+                input_updates.append(gr.skip())
+                total += value or 0
+        return (*input_updates, _allocationSummaryText(total, simulation.getCapacity()))
 
     def handleStart(self, simulation, *allocation_values):
         """시작 버튼 클릭 이벤트 처리
@@ -284,9 +317,9 @@ class ApplicationGUI:
         """다시 시작 버튼 클릭 이벤트 처리
 
         - restart() 호출 후 초기 재고 배분 화면 표시
-        - 배분 수량 0, 진열 선택 해제, 일별·최종 결과 표시 비움
-        - 반환 순서: simulation, 화면 번호, 화면 3개, 배분 수량 6개, 진열 선택 3개,
-          당일 정보, 재고 표, 전날 결과 요약, 전날 결과 표, 총매출, 최종 결과 표
+        - 배분 수량 0, 배분 합계·남은 수량 초기화, 진열 선택 해제, 일별·최종 결과 표시 비움
+        - 반환 순서: simulation, 화면 번호, 화면 3개, 배분 수량 6개, 배분 합계·남은 수량,
+          진열 선택 3개, 당일 정보, 재고 표, 전날 결과 요약, 전날 결과 표, 총매출, 최종 결과 표
         """
         simulation.restart()
         product_count = len(simulation.getProducts())
@@ -295,6 +328,7 @@ class ApplicationGUI:
             ALLOCATION_SCREEN,
             *_screenUpdates(ALLOCATION_SCREEN),
             *([0] * product_count),
+            _allocationSummaryText(0, simulation.getCapacity()),
             None, None, None,
             "",
             [],
@@ -321,6 +355,13 @@ class ApplicationGUI:
                              self._day_result_text, self._day_result_table]
             final_outputs = [self._final_result_text, self._final_result_table]
 
+            for allocation_input in self._allocation_inputs:
+                allocation_input.change(
+                    self.handleAllocationChange,
+                    inputs=[self._simulation_state, *self._allocation_inputs],
+                    outputs=[*self._allocation_inputs, self._allocation_summary],
+                    show_progress="hidden",
+                )
             self._start_button.click(
                 self.handleStart,
                 inputs=[self._simulation_state, *self._allocation_inputs],
@@ -334,7 +375,8 @@ class ApplicationGUI:
             self._restart_button.click(
                 self.handleRestart,
                 inputs=[self._simulation_state],
-                outputs=[*states, *screens, *self._allocation_inputs, *self._rank_dropdowns,
+                outputs=[*states, *screens, *self._allocation_inputs, self._allocation_summary,
+                         *self._rank_dropdowns,
                          *daily_outputs, *final_outputs],
             )
 
