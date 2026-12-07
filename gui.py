@@ -17,7 +17,11 @@ DAILY_SCREEN = 1       # 일별 운영
 RESULT_SCREEN = 2      # 최종 결과
 
 # 표 열 이름
-STOCK_HEADERS = ["상품 ID", "상품명", "현재 재고"]
+STOCK_HEADERS = ["사진", "상품 ID", "상품명", "현재 재고"]
+STOCK_DATATYPES = ["html", "str", "str", "number"]  # 사진 열은 HTML <img>로 표시
+
+# 표 안 사진 높이 (px)
+THUMBNAIL_HEIGHT = 40
 DAY_RESULT_HEADERS = ["상품 ID", "상품명", "진열 순위", "수요", "판매량", "놓친 판매량", "매출", "잔여 재고"]
 FINAL_HEADERS = ["상품 ID", "상품명", "누적 판매량", "품절로 놓친 판매량", "잔여 재고 (반환 전)"]
 
@@ -55,10 +59,23 @@ def _dayInfoText(simulation):
     )
 
 
+def _thumbnailHtml(image_path):
+    """표 안에 넣을 작은 사진 HTML 반환
+
+    - set_static_paths로 허용한 images 폴더 파일을 /gradio_api/file= 경로로 표시
+    - 이미지 파일이 없으면 빈 칸
+    """
+    if not os.path.exists(image_path):
+        return ""
+    return (f'<img src="/gradio_api/file={os.path.abspath(image_path)}" '
+            f'style="height:{THUMBNAIL_HEIGHT}px">')
+
+
 def _stockRows(simulation):
-    """상품별 현재 팝업스토어 재고 표 데이터 반환"""
+    """상품별 현재 팝업스토어 재고 표 데이터 반환 (사진, 상품 ID, 상품명, 현재 재고)"""
     return [
-        [product.getProductId(), product.getName(), simulation.getStock(product.getProductId())]
+        [_thumbnailHtml(product.getImagePath()), product.getProductId(), product.getName(),
+         simulation.getStock(product.getProductId())]
         for product in simulation.getProducts()
     ]
 
@@ -195,7 +212,9 @@ class ApplicationGUI:
         with gr.Column(visible=(self._current_screen == DAILY_SCREEN)) as screen:
             gr.Markdown("## 일별 운영")
             self._day_info = gr.Markdown()
-            self._stock_table = gr.Dataframe(headers=STOCK_HEADERS, label="현재 재고", interactive=False)
+            self._stock_table = gr.Dataframe(
+                headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="현재 재고", interactive=False
+            )
             with gr.Row():
                 self._rank_dropdowns = [
                     gr.Dropdown(choices=choices, value=None, label=f"{rank}순위 상품")
@@ -339,7 +358,11 @@ class ApplicationGUI:
         )
 
     def launch(self):
-        """gr.Blocks 안에 3개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행"""
+        """gr.Blocks 안에 3개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
+
+        - 현재 재고 표의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
+        """
+        gr.set_static_paths(paths=["images"])
         with gr.Blocks(title="7일 팝업스토어 매출 전략 시뮬레이터") as demo:
             gr.Markdown("# 7일 팝업스토어 매출 전략 시뮬레이터")
             self._simulation_state = gr.State(self._simulation)
