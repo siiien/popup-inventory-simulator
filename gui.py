@@ -264,7 +264,7 @@ class ApplicationGUI:
         - 상품 카드 6개 (3개씩 2줄): 이미지, 상품명·판매 가격·초기 창고 재고, 배분 수량 입력란
         - 이미지 파일이 없으면 이미지 칸 비움
         - 배분 수량 입력란: gr.Number(precision=0)으로 정수 입력, 기본값 0
-        - 입력란 아래 빠른 선택 버튼 (0·100·200·300·400, 창고 재고 이하 값만 표시)
+        - 입력란 위 빠른 선택 버튼 (0·100·200·300·400, 창고 재고 이하 값만 표시)
         - 배분 합계·남은 수량 문구 (입력할 때마다 갱신), 시작 버튼
         """
         products = self._simulation.getProducts()
@@ -286,14 +286,17 @@ class ApplicationGUI:
                                 f"판매 가격: {_formatWon(product.getPrice())}  \n"
                                 f"초기 창고 재고: {self._simulation.getWarehouseStock(product.getProductId()):,}개"
                             )
-                            allocation_input = gr.Number(label="배분 수량", value=0, precision=0)
-                            self._allocation_inputs.append(allocation_input)
                             warehouse_stock = self._simulation.getWarehouseStock(product.getProductId())
+                            card_buttons = []    # 이 카드의 빠른 선택 버튼 (버튼, 수량) 목록
                             with gr.Row():
                                 for quantity in QUICK_ALLOCATION_VALUES:
                                     if quantity <= warehouse_stock:
                                         button = gr.Button(str(quantity), size="sm", min_width=40)
-                                        self._quick_buttons.append((button, allocation_input, quantity))
+                                        card_buttons.append((button, quantity))
+                            allocation_input = gr.Number(label="배분 수량", value=0, precision=0)
+                            self._allocation_inputs.append(allocation_input)
+                            for button, quantity in card_buttons:
+                                self._quick_buttons.append((button, allocation_input, quantity))
             self._allocation_summary = gr.Markdown(
                 _allocationSummaryText(0, self._simulation.getCapacity())
             )
