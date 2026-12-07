@@ -34,8 +34,8 @@ HOURLY_DEMAND_RATIOS = [6, 14, 14, 8, 8, 10, 14, 16, 10]
 # 연출 단계 간격 (초)
 ANIMATION_STEP_SECONDS = 0.6
 
-# 배분 수량 빠른 선택 버튼 값 (창고 재고보다 큰 값은 버튼 생략)
-QUICK_ALLOCATION_VALUES = [0, 50, 100]
+# 배분 수량 빠른 추가 버튼 값 (누를 때마다 누적, 창고 재고보다 큰 값은 버튼 생략)
+QUICK_ALLOCATION_VALUES = [50, 100]
 
 
 def _formatWon(amount):
@@ -52,6 +52,15 @@ def _allocationSummaryText(total, capacity):
     if total <= capacity:
         return f"**배분 합계: {total:,}개 / {capacity:,}개 · 남은 수량: {capacity - total:,}개**"
     return f"**배분 합계: {total:,}개 / {capacity:,}개 · {total - capacity:,}개 초과**"
+
+
+def _addQuickAllocation(current, quantity, stock):
+    """빠른 추가 버튼 클릭 시 새 배분 수량 반환
+
+    - 현재 입력값에 버튼 수량 누적 (빈 칸은 0으로 간주)
+    - 창고 재고 초과 시 창고 재고에서 멈춤
+    """
+    return min(int(current or 0) + quantity, stock)
 
 
 def _screenUpdates(screen):
@@ -243,7 +252,7 @@ class ApplicationGUI:
         self._view_day_state = None     # 세션별 Day별 결과 보기에서 보고 있는 영업일 gr.State (0: 없음)
         self._allocation_screen = None  # 초기 재고 배분 화면 영역
         self._allocation_inputs = []    # 상품별 배분 수량 입력란 6개 (상품 순서)
-        self._quick_buttons = []        # 빠른 선택 버튼 (버튼, 대상 입력란, 수량) 목록
+        self._quick_buttons = []        # 빠른 추가 버튼 (버튼, 대상 입력란, 수량, 창고 재고) 목록
         self._allocation_summary = None # 배분 합계·남은 수량 문구
         self._start_button = None
         self._daily_screen = None       # 일별 운영 화면 영역
@@ -264,7 +273,7 @@ class ApplicationGUI:
         - 상품 카드 6개 (3개씩 2줄): 이미지, 상품명·판매 가격·초기 창고 재고, 배분 수량 입력란
         - 이미지 파일이 없으면 이미지 칸 비움
         - 배분 수량 입력란: gr.Number(precision=0)으로 정수 입력, 기본값 0
-        - 입력란 위 빠른 선택 버튼 (0·50·100, 창고 재고 이하 값만 표시)
+        - 입력란 위 빠른 추가 버튼 (+50·+100, 누를 때마다 누적, 창고 재고에서 멈춤)
         - 배분 합계·남은 수량 문구 (입력할 때마다 갱신), 시작 버튼
         """
         products = self._simulation.getProducts()
@@ -287,16 +296,16 @@ class ApplicationGUI:
                                 f"초기 창고 재고: {self._simulation.getWarehouseStock(product.getProductId()):,}개"
                             )
                             warehouse_stock = self._simulation.getWarehouseStock(product.getProductId())
-                            card_buttons = []    # 이 카드의 빠른 선택 버튼 (버튼, 수량) 목록
+                            card_buttons = []    # 이 카드의 빠른 추가 버튼 (버튼, 수량) 목록
                             with gr.Row():
                                 for quantity in QUICK_ALLOCATION_VALUES:
                                     if quantity <= warehouse_stock:
-                                        button = gr.Button(str(quantity), size="sm", min_width=40)
+                                        button = gr.Button(f"+{quantity}", size="sm", min_width=40)
                                         card_buttons.append((button, quantity))
                             allocation_input = gr.Number(label="배분 수량", value=0, precision=0)
                             self._allocation_inputs.append(allocation_input)
                             for button, quantity in card_buttons:
-                                self._quick_buttons.append((button, allocation_input, quantity))
+                                self._quick_buttons.append((button, allocation_input, quantity, warehouse_stock))
             self._allocation_summary = gr.Markdown(
                 _allocationSummaryText(0, self._simulation.getCapacity())
             )
@@ -551,10 +560,11 @@ class ApplicationGUI:
                     outputs=[*self._allocation_inputs, self._allocation_summary],
                     show_progress="hidden",
                 )
-            # 빠른 선택 버튼: 입력란 값을 버튼 수량으로 변경 (합계 문구는 입력란 change 이벤트로 갱신)
-            for button, allocation_input, quantity in self._quick_buttons:
+            # 빠른 추가 버튼: 입력란 값에 버튼 수량 누적 (합계 문구는 입력란 change 이벤트로 갱신)
+            for button, allocation_input, quantity, stock in self._quick_buttons:
                 button.click(
-                    lambda quantity=quantity: quantity,
+                    lambda current, quantity=quantity, stock=stock: _addQuickAllocation(current, quantity, stock),
+                    inputs=allocation_input,
                     outputs=allocation_input,
                     show_progress="hidden",
                 )
