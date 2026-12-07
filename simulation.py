@@ -172,6 +172,14 @@ class Simulation:
         """Product 객체 리스트 반환"""
         return list(self._products)
 
+    def getDailyResults(self):
+        """진행한 영업일의 일별 결과 dict 리스트 반환
+
+        - Day 1부터 순서대로 저장 (dict 구성은 simulateDay 반환값과 동일)
+        - 진행한 영업일이 없으면 빈 리스트
+        """
+        return list(self._daily_results)
+
     def getDayInfo(self):
         """현재 일차 정보 반환
 
