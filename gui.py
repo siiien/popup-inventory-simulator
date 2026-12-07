@@ -80,17 +80,22 @@ def _stockRows(simulation):
     ]
 
 
-def _dayResultText(simulation, result):
-    """전날 영업일, 당일 매출, 누적 매출 안내 문구 반환"""
-    total = simulation.getFinalResults()["total_revenue"]
+def _dayResultText(results, day):
+    """해당 영업일의 요일·날씨·기온, 당일 매출, 그날까지의 누적 매출 문구 반환
+
+    - results: 일별 결과 리스트, day: 표시할 영업일 (1부터)
+    """
+    result = results[day - 1]
+    total = sum(daily["total_revenue"] for daily in results[:day])
     return (
         f"### Day {result['day']} ({result['weekday']}) 결과\n"
+        f"날씨: {result['weather']} · 기온: {result['temperature']}°C ({result['temperature_band']} 구간)  \n"
         f"당일 매출: {_formatWon(result['total_revenue'])} · 누적 매출: {_formatWon(total)}"
     )
 
 
 def _dayResultRows(simulation, result):
-    """상품별 전날 운영 결과 표 데이터 반환
+    """해당 영업일의 상품별 운영 결과 표 데이터 반환
 
     - 진열 순위: 1~3순위 상품은 "n순위", 나머지 상품은 "-"
     """
@@ -112,6 +117,25 @@ def _dayResultRows(simulation, result):
             result["remaining"][product_id],
         ])
     return rows
+
+
+def _dayViewUpdates(simulation, day):
+    """Day별 결과 보기 영역의 화면 값 반환
+
+    - day: 표시할 영업일 (1부터), 0이면 진행한 영업일 없음 안내
+    - 첫 날에서는 이전 버튼, 마지막으로 진행한 날에서는 다음 버튼 비활성
+    - 반환 순서: 결과 요약, 결과 표, 이전 버튼, 다음 버튼
+    """
+    results = simulation.getDailyResults()
+    if day == 0:
+        return ("### 일별 결과\n아직 진행한 영업일 없음", [],
+                gr.Button(interactive=False), gr.Button(interactive=False))
+    return (
+        _dayResultText(results, day),
+        _dayResultRows(simulation, results[day - 1]),
+        gr.Button(interactive=(day > 1)),
+        gr.Button(interactive=(day < len(results))),
+    )
 
 
 def _finalResultText(final_results):
@@ -145,6 +169,7 @@ class ApplicationGUI:
         # 화면 메서드에서 만든 Gradio 컴포넌트 (launch()에서 이벤트 연결에 사용)
         self._simulation_state = None   # 세션별 Simulation 객체 gr.State
         self._screen_state = None       # 세션별 화면 번호 gr.State
+        self._view_day_state = None     # 세션별 Day별 결과 보기에서 보고 있는 영업일 gr.State (0: 없음)
         self._allocation_screen = None  # 초기 재고 배분 화면 영역
         self._allocation_inputs = []    # 상품별 배분 수량 입력란 6개 (상품 순서)
         self._allocation_summary = None # 배분 합계·남은 수량 문구
@@ -154,11 +179,11 @@ class ApplicationGUI:
         self._stock_table = None        # 상품별 현재 재고 표
         self._rank_dropdowns = []       # 1·2·3순위 상품 선택란 3개
         self._next_day_button = None
-        self._day_result_text = None    # 전날 결과 요약 (당일 매출·누적 매출)
-        self._day_result_table = None   # 상품별 전날 결과 표
+        self._daily_viewer = ()         # 일별 운영 화면의 Day별 결과 보기 (요약, 표, 이전 버튼, 다음 버튼)
         self._result_screen = None      # 최종 결과 화면 영역
         self._final_result_text = None  # 7일간 총매출
         self._final_result_table = None # 상품별 최종 결과 표
+        self._final_viewer = ()         # 최종 결과 화면의 Day별 결과 보기 (요약, 표, 이전 버튼, 다음 버튼)
         self._restart_button = None
 
     def showAllocationScreen(self):
@@ -203,7 +228,7 @@ class ApplicationGUI:
         - 당일 일차·요일·날씨·기온, 상품별 현재 재고 표
         - 1·2·3순위 상품 선택란 3개 (gr.Dropdown): "ID · 상품명" 표시, 상품 ID 전달
         - 하루 진행 버튼
-        - 전날 결과 요약(당일 매출·누적 매출)과 상품별 전날 결과 표
+        - Day별 결과 보기 (showDayViewer)
         """
         choices = [
             (f"{product.getProductId()} · {product.getName()}", product.getProductId())
@@ -221,10 +246,7 @@ class ApplicationGUI:
                     for rank in (1, 2, 3)
                 ]
             self._next_day_button = gr.Button("하루 진행", variant="primary")
-            self._day_result_text = gr.Markdown()
-            self._day_result_table = gr.Dataframe(
-                headers=DAY_RESULT_HEADERS, label="전날 결과", interactive=False
-            )
+            self._daily_viewer = self.showDayViewer()
         self._daily_screen = screen
 
     def showResultScreen(self):
@@ -232,6 +254,7 @@ class ApplicationGUI:
 
         - 7일간 총매출
         - 상품별 누적 판매량, 품절로 놓친 판매량, 창고 반환 전 잔여 재고 표
+        - Day별 결과 보기 (showDayViewer)
         - 다시 시작 버튼
         """
         with gr.Column(visible=(self._current_screen == RESULT_SCREEN)) as screen:
@@ -240,8 +263,23 @@ class ApplicationGUI:
             self._final_result_table = gr.Dataframe(
                 headers=FINAL_HEADERS, label="상품별 결과", interactive=False
             )
+            self._final_viewer = self.showDayViewer()
             self._restart_button = gr.Button("다시 시작", variant="primary")
         self._result_screen = screen
+
+    def showDayViewer(self):
+        """Day별 결과 보기 영역 구성 (일별 운영·최종 결과 화면 공용)
+
+        - 이전 날·다음 날 버튼 (처음에는 비활성)
+        - 해당 영업일의 결과 요약과 상품별 결과 표
+        - 반환값: (결과 요약, 결과 표, 이전 버튼, 다음 버튼)
+        """
+        with gr.Row():
+            previous_button = gr.Button("◀ 이전 날", interactive=False)
+            next_button = gr.Button("다음 날 ▶", interactive=False)
+        text = gr.Markdown()
+        table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="일별 결과", interactive=False)
+        return text, table, previous_button, next_button
 
     def handleAllocationChange(self, simulation, *allocation_values):
         """배분 수량 입력 변경 이벤트 처리
@@ -266,9 +304,10 @@ class ApplicationGUI:
         """시작 버튼 클릭 이벤트 처리
 
         - 배분 수량을 {상품 ID: 수량}으로 묶어 start(allocation) 호출
-        - 성공: 갱신된 객체, 일별 운영 화면 번호, 화면 표시 여부, 1일차 정보·재고 표, 빈 전날 결과 반환
+        - 성공: 갱신된 객체, 일별 운영 화면 번호, 화면 표시 여부, 1일차 정보·재고 표, 빈 Day별 결과 반환
         - 입력 오류: gr.Warning 안내 후 기존 상태 유지 (화면 값 갱신 생략)
-        - 반환 순서: simulation, 화면 번호, 화면 3개, 당일 정보, 재고 표, 전날 결과 요약, 전날 결과 표
+        - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
+          Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
         """
         product_ids = [product.getProductId() for product in simulation.getProducts()]
         allocation = dict(zip(product_ids, allocation_values))
@@ -276,85 +315,106 @@ class ApplicationGUI:
             simulation.start(allocation)
         except ValueError as error:
             gr.Warning(str(error))
-            return (simulation, ALLOCATION_SCREEN, *_screenUpdates(ALLOCATION_SCREEN),
-                    gr.skip(), gr.skip(), gr.skip(), gr.skip())
+            return (simulation, ALLOCATION_SCREEN, gr.skip(), *_screenUpdates(ALLOCATION_SCREEN),
+                    *([gr.skip()] * 6))
 
         return (
             simulation,
             DAILY_SCREEN,
+            0,
             *_screenUpdates(DAILY_SCREEN),
             _dayInfoText(simulation),
             _stockRows(simulation),
-            "### 전날 결과\n아직 진행한 영업일 없음",
-            [],
+            *_dayViewUpdates(simulation, 0),
         )
 
     def handleNextDay(self, simulation, rank1, rank2, rank3):
         """하루 진행 버튼 클릭 이벤트 처리
 
         - 1·2·3순위 상품 ID로 simulateDay(order) 호출
-        - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·전날 결과 갱신
-        - 운영 종료: 최종 결과 화면 표시, 총매출과 상품별 최종 결과 표 갱신
+        - Day별 결과 보기는 방금 진행한 영업일로 이동
+        - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
+        - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
-        - 반환 순서: simulation, 화면 번호, 화면 3개, 당일 정보, 재고 표,
-          전날 결과 요약, 전날 결과 표, 총매출, 최종 결과 표
+        - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
+          일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개
         """
         try:
             result = simulation.simulateDay([rank1, rank2, rank3])
         except ValueError as error:
             gr.Warning(str(error))
-            return (simulation, DAILY_SCREEN, *_screenUpdates(DAILY_SCREEN),
-                    gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip())
+            return (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
+                    *([gr.skip()] * 12))
 
+        view_day = result["day"]
         if simulation.isFinished():
             final_results = simulation.getFinalResults()
             return (
                 simulation,
                 RESULT_SCREEN,
+                view_day,
                 *_screenUpdates(RESULT_SCREEN),
-                gr.skip(),
-                gr.skip(),
-                gr.skip(),
-                gr.skip(),
+                *([gr.skip()] * 6),
                 _finalResultText(final_results),
                 _finalResultRows(simulation, final_results),
+                *_dayViewUpdates(simulation, view_day),
             )
 
         return (
             simulation,
             DAILY_SCREEN,
+            view_day,
             *_screenUpdates(DAILY_SCREEN),
             _dayInfoText(simulation),
             _stockRows(simulation),
-            _dayResultText(simulation, result),
-            _dayResultRows(simulation, result),
-            gr.skip(),
-            gr.skip(),
+            *_dayViewUpdates(simulation, view_day),
+            *([gr.skip()] * 6),
         )
+
+    def handlePreviousResult(self, simulation, view_day):
+        """이전 날 버튼 클릭 이벤트 처리
+
+        - Day별 결과 보기를 하루 앞 영업일로 이동 (Day 1에서는 유지)
+        - 반환 순서: 보고 있는 영업일, Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
+        """
+        day = min(max(view_day - 1, 1), len(simulation.getDailyResults()))
+        return (day, *_dayViewUpdates(simulation, day))
+
+    def handleNextResult(self, simulation, view_day):
+        """다음 날 버튼 클릭 이벤트 처리
+
+        - Day별 결과 보기를 하루 뒤 영업일로 이동 (마지막으로 진행한 날에서는 유지)
+        - 반환 순서: 보고 있는 영업일, Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
+        """
+        day = min(view_day + 1, len(simulation.getDailyResults()))
+        return (day, *_dayViewUpdates(simulation, day))
 
     def handleRestart(self, simulation):
         """다시 시작 버튼 클릭 이벤트 처리
 
         - restart() 호출 후 초기 재고 배분 화면 표시
         - 배분 수량 0, 배분 합계·남은 수량 초기화, 진열 선택 해제, 일별·최종 결과 표시 비움
-        - 반환 순서: simulation, 화면 번호, 화면 3개, 배분 수량 6개, 배분 합계·남은 수량,
-          진열 선택 3개, 당일 정보, 재고 표, 전날 결과 요약, 전날 결과 표, 총매출, 최종 결과 표
+        - Day별 결과 보기: 보고 있는 영업일 0, 진행한 영업일 없음 안내, 이전·다음 버튼 비활성
+        - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 배분 수량 6개, 배분 합계·남은 수량,
+          진열 선택 3개, 당일 정보, 재고 표, 일별 운영 화면의 Day별 결과 보기 4개,
+          총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개
         """
         simulation.restart()
         product_count = len(simulation.getProducts())
         return (
             simulation,
             ALLOCATION_SCREEN,
+            0,
             *_screenUpdates(ALLOCATION_SCREEN),
             *([0] * product_count),
             _allocationSummaryText(0, simulation.getCapacity()),
             None, None, None,
             "",
             [],
+            *_dayViewUpdates(simulation, 0),
             "",
             [],
-            "",
-            [],
+            *_dayViewUpdates(simulation, 0),
         )
 
     def launch(self):
@@ -367,16 +427,16 @@ class ApplicationGUI:
             gr.Markdown("# 7일 팝업스토어 매출 전략 시뮬레이터")
             self._simulation_state = gr.State(self._simulation)
             self._screen_state = gr.State(self._current_screen)
+            self._view_day_state = gr.State(0)  # 0: 진행한 영업일 없음
 
             self.showAllocationScreen()
             self.showDailyScreen()
             self.showResultScreen()
 
             screens = [self._allocation_screen, self._daily_screen, self._result_screen]
-            states = [self._simulation_state, self._screen_state]
-            daily_outputs = [self._day_info, self._stock_table,
-                             self._day_result_text, self._day_result_table]
-            final_outputs = [self._final_result_text, self._final_result_table]
+            states = [self._simulation_state, self._screen_state, self._view_day_state]
+            daily_outputs = [self._day_info, self._stock_table, *self._daily_viewer]
+            final_outputs = [self._final_result_text, self._final_result_table, *self._final_viewer]
 
             for allocation_input in self._allocation_inputs:
                 allocation_input.change(
@@ -395,6 +455,20 @@ class ApplicationGUI:
                 inputs=[self._simulation_state, *self._rank_dropdowns],
                 outputs=[*states, *screens, *daily_outputs, *final_outputs],
             )
+            for viewer in (self._daily_viewer, self._final_viewer):
+                previous_button, next_button = viewer[2], viewer[3]
+                previous_button.click(
+                    self.handlePreviousResult,
+                    inputs=[self._simulation_state, self._view_day_state],
+                    outputs=[self._view_day_state, *viewer],
+                    show_progress="hidden",
+                )
+                next_button.click(
+                    self.handleNextResult,
+                    inputs=[self._simulation_state, self._view_day_state],
+                    outputs=[self._view_day_state, *viewer],
+                    show_progress="hidden",
+                )
             self._restart_button.click(
                 self.handleRestart,
                 inputs=[self._simulation_state],
