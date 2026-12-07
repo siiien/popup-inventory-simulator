@@ -306,8 +306,8 @@ class ApplicationGUI:
 
     def launch(self):
         """gr.Blocks 안에 3개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행"""
-        with gr.Blocks(title="7일 팝업스토어 재고 배분 시뮬레이터") as demo:
-            gr.Markdown("# 7일 팝업스토어 재고 배분 시뮬레이터")
+        with gr.Blocks(title="7일 팝업스토어 매출 전략 시뮬레이터") as demo:
+            gr.Markdown("# 7일 팝업스토어 매출 전략 시뮬레이터")
             self._simulation_state = gr.State(self._simulation)
             self._screen_state = gr.State(self._current_screen)
 
