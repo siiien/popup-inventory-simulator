@@ -115,14 +115,23 @@ def _dayResultText(results, day):
     )
 
 
-def _dayResultRows(simulation, result):
+def _dayResultRows(simulation, result, sort_demand=None):
     """해당 영업일의 상품별 운영 결과 표 데이터 반환
 
+    - 행 순서: 수요 높은 순, 수요가 같으면 상품 ID 순
+    - sort_demand: 정렬 기준 수요 {상품 ID: 수요}, 생략 시 result의 수요 사용
+      (판매 연출 중에는 그날 최종 수요를 넘겨 행 순서 고정)
     - 진열 순위: 1~3순위 상품은 "n순위", 나머지 상품은 "-"
     - 잔여 재고: 0이면 "품절"
     """
+    if sort_demand is None:
+        sort_demand = result["demand"]
+    products = sorted(
+        simulation.getProducts(),
+        key=lambda product: (-sort_demand[product.getProductId()], product.getProductId()),
+    )
     rows = []
-    for product in simulation.getProducts():
+    for product in products:
         product_id = product.getProductId()
         if product_id in result["order"]:
             rank = f"{result['order'].index(product_id) + 1}순위"
@@ -224,7 +233,14 @@ def _finalResultText(final_results):
 
 
 def _finalResultRows(simulation, final_results):
-    """상품별 누적 판매량, 품절로 놓친 판매량, 창고 반환 전 잔여 재고 표 데이터 반환"""
+    """상품별 누적 판매량, 품절로 놓친 판매량, 창고 반환 전 잔여 재고 표 데이터 반환
+
+    - 행 순서: 누적 판매량 높은 순, 판매량이 같으면 상품 ID 순
+    """
+    products = sorted(
+        simulation.getProducts(),
+        key=lambda product: (-final_results["sold"][product.getProductId()], product.getProductId()),
+    )
     return [
         [
             product.getProductId(),
@@ -233,7 +249,7 @@ def _finalResultRows(simulation, final_results):
             final_results["lost"][product.getProductId()],
             final_results["remaining"][product.getProductId()],
         ]
-        for product in simulation.getProducts()
+        for product in products
     ]
 
 
@@ -423,7 +439,7 @@ class ApplicationGUI:
 
         - 1·2·3순위 상품 ID로 simulateDay(order) 호출
         - 판매 연출: 일별 운영 화면의 Day별 결과에 시간대별 판매 상황을 ANIMATION_STEP_SECONDS 간격으로 yield
-          (연출 중 하루 진행·이전·다음 버튼 잠금, 연출 후 해제)
+          (연출 중 하루 진행·이전·다음 버튼 잠금, 연출 후 해제, 표 행 순서는 그날 최종 수요 순으로 고정)
         - Day별 결과 보기는 방금 진행한 영업일로 이동
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
         - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
@@ -451,7 +467,7 @@ class ApplicationGUI:
                 gr.skip(),
                 gr.skip(),
                 _hourlyStepText(results, step),
-                _dayResultRows(simulation, step),
+                _dayResultRows(simulation, step, result["demand"]),
                 gr.Button(interactive=False),
                 gr.Button(interactive=False),
                 *([gr.skip()] * 6),
