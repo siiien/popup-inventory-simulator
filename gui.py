@@ -5,9 +5,11 @@
 - 진행 단계에 따라 해당 화면 영역만 표시
 - Simulation 객체와 현재 화면 번호는 gr.State로 세션별 관리
 - 입력 오류는 gr.Warning 팝업 알림으로 안내
+- 하루 진행 시 판매 결과를 시간대별로 나눠 차례로 표시 (yield 사용)
 """
 
 import os
+import time
 
 import gradio as gr
 
@@ -24,6 +26,13 @@ STOCK_DATATYPES = ["html", "str", "str", "number"]  # 사진 열은 HTML <img>�
 THUMBNAIL_HEIGHT = 40
 DAY_RESULT_HEADERS = ["상품 ID", "상품명", "진열 순위", "수요", "판매량", "놓친 판매량", "매출", "잔여 재고"]
 FINAL_HEADERS = ["상품 ID", "상품명", "누적 판매량", "품절로 놓친 판매량", "잔여 재고 (반환 전)"]
+
+# 하루 판매 연출: 시간대 시작 시각(11시~19시)과 시간대별 수요 비율(%, 합 100)
+# 점심(12~14시)과 저녁(17~19시)에 손님이 몰리는 고정 패턴
+SALES_HOURS = [11, 12, 13, 14, 15, 16, 17, 18, 19]
+HOURLY_DEMAND_RATIOS = [6, 14, 14, 8, 8, 10, 14, 16, 10]
+# 연출 단계 간격 (초)
+ANIMATION_STEP_SECONDS = 0.3
 
 
 def _formatWon(amount):
@@ -98,6 +107,7 @@ def _dayResultRows(simulation, result):
     """해당 영업일의 상품별 운영 결과 표 데이터 반환
 
     - 진열 순위: 1~3순위 상품은 "n순위", 나머지 상품은 "-"
+    - 잔여 재고: 0이면 "품절"
     """
     rows = []
     for product in simulation.getProducts():
@@ -114,9 +124,67 @@ def _dayResultRows(simulation, result):
             result["sold"][product_id],
             result["lost"][product_id],
             _formatWon(result["revenue"][product_id]),
-            result["remaining"][product_id],
+            result["remaining"][product_id] if result["remaining"][product_id] > 0 else "품절",
         ])
     return rows
+
+
+def _hourlySteps(simulation, result):
+    """하루 결과를 시간대별 누적 값으로 나눈 연출 단계 목록 반환
+
+    - 각 단계: result와 같은 구성의 dict + hour(시간대 시작 시각), sold_out(그때까지 품절된 (시각, 상품 ID) 목록)
+    - 누적 수요: 하루 수요 × 누적 비율 (소수점 버림, 마지막 단계는 하루 수요와 같음)
+    - 누적 판매량: min(누적 수요, 그날 시작 재고), 놓친 판매량: 누적 수요 − 누적 판매량
+    - 마지막 단계의 수요·판매량·매출·잔여 재고는 result와 동일
+    """
+    prices = {product.getProductId(): product.getPrice() for product in simulation.getProducts()}
+    start_stock = {product_id: result["sold"][product_id] + result["remaining"][product_id]
+                   for product_id in prices}
+    steps = []
+    sold_out = []
+    cumulative_ratio = 0
+    previous_remaining = dict(start_stock)
+    for hour, ratio in zip(SALES_HOURS, HOURLY_DEMAND_RATIOS):
+        cumulative_ratio += ratio
+        demand = {product_id: result["demand"][product_id] * cumulative_ratio // 100
+                  for product_id in prices}
+        sold = {product_id: min(demand[product_id], start_stock[product_id]) for product_id in prices}
+        remaining = {product_id: start_stock[product_id] - sold[product_id] for product_id in prices}
+        for product_id in prices:
+            if previous_remaining[product_id] > 0 and remaining[product_id] == 0:
+                sold_out.append((hour, product_id))
+        revenue = {product_id: sold[product_id] * prices[product_id] for product_id in prices}
+        steps.append({
+            **result,
+            "hour": hour,
+            "demand": demand,
+            "sold": sold,
+            "lost": {product_id: demand[product_id] - sold[product_id] for product_id in prices},
+            "revenue": revenue,
+            "remaining": remaining,
+            "total_revenue": sum(revenue.values()),
+            "sold_out": list(sold_out),
+        })
+        previous_remaining = remaining
+    return steps
+
+
+def _hourlyStepText(results, step):
+    """연출 단계의 영업 시간대, 당일 매출·누적 매출, 그때까지의 품절 안내 문구 반환
+
+    - results: 일별 결과 리스트 (누적 매출 계산용), step: _hourlySteps의 단계 dict
+    """
+    total = sum(daily["total_revenue"] for daily in results[:step["day"] - 1]) + step["total_revenue"]
+    text = (
+        f"### Day {step['day']} ({step['weekday']}) 영업 중 · {step['hour']}:00~{step['hour'] + 1}:00\n"
+        f"날씨: {step['weather']} · 기온: {step['temperature']}°C ({step['temperature_band']} 구간)  \n"
+        f"당일 매출: {_formatWon(step['total_revenue'])} · 누적 매출: {_formatWon(total)}"
+    )
+    if step["sold_out"]:
+        text += "  \n**품절: " + " · ".join(
+            f"{hour}시 {product_id}" for hour, product_id in step["sold_out"]
+        ) + "**"
+    return text
 
 
 def _dayViewUpdates(simulation, day):
@@ -332,24 +400,46 @@ class ApplicationGUI:
         """하루 진행 버튼 클릭 이벤트 처리
 
         - 1·2·3순위 상품 ID로 simulateDay(order) 호출
+        - 판매 연출: 일별 운영 화면의 Day별 결과에 시간대별 판매 상황을 ANIMATION_STEP_SECONDS 간격으로 yield
+          (연출 중 하루 진행·이전·다음 버튼 잠금, 연출 후 해제)
         - Day별 결과 보기는 방금 진행한 영업일로 이동
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
         - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
-          일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개
+          일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개,
+          하루 진행 버튼
         """
         try:
             result = simulation.simulateDay([rank1, rank2, rank3])
         except ValueError as error:
             gr.Warning(str(error))
-            return (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
-                    *([gr.skip()] * 12))
+            yield (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
+                   *([gr.skip()] * 13))
+            return
 
         view_day = result["day"]
+        results = simulation.getDailyResults()
+        for step in _hourlySteps(simulation, result):
+            yield (
+                simulation,
+                DAILY_SCREEN,
+                view_day,
+                *_screenUpdates(DAILY_SCREEN),
+                gr.skip(),
+                gr.skip(),
+                _hourlyStepText(results, step),
+                _dayResultRows(simulation, step),
+                gr.Button(interactive=False),
+                gr.Button(interactive=False),
+                *([gr.skip()] * 6),
+                gr.Button(interactive=False),
+            )
+            time.sleep(ANIMATION_STEP_SECONDS)
+
         if simulation.isFinished():
             final_results = simulation.getFinalResults()
-            return (
+            yield (
                 simulation,
                 RESULT_SCREEN,
                 view_day,
@@ -358,9 +448,11 @@ class ApplicationGUI:
                 _finalResultText(final_results),
                 _finalResultRows(simulation, final_results),
                 *_dayViewUpdates(simulation, view_day),
+                gr.Button(interactive=True),
             )
+            return
 
-        return (
+        yield (
             simulation,
             DAILY_SCREEN,
             view_day,
@@ -369,6 +461,7 @@ class ApplicationGUI:
             _stockRows(simulation),
             *_dayViewUpdates(simulation, view_day),
             *([gr.skip()] * 6),
+            gr.Button(interactive=True),
         )
 
     def handlePreviousResult(self, simulation, view_day):
@@ -453,7 +546,8 @@ class ApplicationGUI:
             self._next_day_button.click(
                 self.handleNextDay,
                 inputs=[self._simulation_state, *self._rank_dropdowns],
-                outputs=[*states, *screens, *daily_outputs, *final_outputs],
+                outputs=[*states, *screens, *daily_outputs, *final_outputs, self._next_day_button],
+                show_progress="hidden",  # 연출 중 로딩 표시가 표를 가리지 않도록 숨김
             )
             for viewer in (self._daily_viewer, self._final_viewer):
                 previous_button, next_button = viewer[2], viewer[3]
