@@ -35,7 +35,7 @@ HOURLY_DEMAND_RATIOS = [6, 14, 14, 8, 8, 10, 14, 16, 10]
 ANIMATION_STEP_SECONDS = 0.6
 
 # 배분 수량 빠른 선택 버튼 값 (창고 재고보다 큰 값은 버튼 생략)
-QUICK_ALLOCATION_VALUES = [0, 100, 200, 300, 400]
+QUICK_ALLOCATION_VALUES = [0, 50, 100]
 
 
 def _formatWon(amount):
@@ -264,7 +264,7 @@ class ApplicationGUI:
         - 상품 카드 6개 (3개씩 2줄): 이미지, 상품명·판매 가격·초기 창고 재고, 배분 수량 입력란
         - 이미지 파일이 없으면 이미지 칸 비움
         - 배분 수량 입력란: gr.Number(precision=0)으로 정수 입력, 기본값 0
-        - 입력란 위 빠른 선택 버튼 (0·100·200·300·400, 창고 재고 이하 값만 표시)
+        - 입력란 위 빠른 선택 버튼 (0·50·100, 창고 재고 이하 값만 표시)
         - 배분 합계·남은 수량 문구 (입력할 때마다 갱신), 시작 버튼
         """
         products = self._simulation.getProducts()
