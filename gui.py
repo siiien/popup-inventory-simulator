@@ -7,6 +7,7 @@
 - 7일 운영을 마친 도전의 최종 결과를 도전 기록에 추가, 홈 화면에서 도전별로 확인
 - 도전 중 홈으로 이동 후 이어하기 가능 (진행 중인 도전의 화면 번호를 gr.State로 관리)
 - 입력 오류는 gr.Warning 팝업 알림으로 안내
+- 일별 운영 화면의 힌트 버튼으로 기온별 옷차림 이미지 팝업 표시 (숨긴 화면 영역을 CSS로 화면 위에 표시)
 - 하루 진행 시 판매 결과를 시간대별로 나눠 차례로 표시 (yield 사용)
 """
 
@@ -40,6 +41,33 @@ ANIMATION_STEP_SECONDS = 0.6
 
 # 배분 수량 빠른 추가 버튼 값 (누를 때마다 누적, 창고 재고보다 큰 값은 버튼 생략)
 QUICK_ALLOCATION_VALUES = [50, 100]
+
+# 힌트 팝업: 기온별 옷차림 이미지 경로
+TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
+# 힌트 팝업 CSS (launch()에서 적용)
+# - 바깥 영역: 화면 전체를 어둡게 덮는 배경, 가운데 정렬
+# - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
+HINT_POPUP_CSS = """
+.hint-popup {
+    position: fixed !important;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+}
+.hint-popup-box {
+    flex: 0 0 auto !important;
+    width: min(460px, 90vw);
+    min-width: 0 !important;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 16px;
+    border-radius: var(--radius-lg);
+    background: var(--background-fill-primary);
+    box-shadow: var(--shadow-drop-lg);
+}
+"""
 
 # 홈 화면: 도전 기록이 없을 때 안내 문구
 NO_HISTORY_TEXT = "No challenges yet. Press **New Challenge** to start."
@@ -418,6 +446,9 @@ class ApplicationGUI:
         self._allocation_home_button = None
         self._daily_screen = None       # 일별 운영 화면 영역
         self._day_info = None           # 당일 일차·요일·날씨·기온
+        self._hint_button = None        # 기온별 옷차림 힌트 버튼 (판매 연출 중 잠금)
+        self._hint_popup = None         # 기온별 옷차림 힌트 팝업 영역 (처음에는 숨김)
+        self._hint_close_button = None
         self._stock_table = None        # 상품별 현재 재고 표
         self._rank_dropdowns = []       # 1·2·3순위 상품 선택란 3개
         self._next_day_button = None
@@ -508,6 +539,7 @@ class ApplicationGUI:
         """일별 운영 화면 구성
 
         - 당일 일차·요일·날씨·기온, 상품별 현재 재고 표
+        - 힌트 버튼: 기온별 옷차림 이미지 팝업 표시 (팝업은 닫기 버튼으로만 닫힘, 판매 연출 중 버튼 잠금)
         - 1·2·3순위 상품 선택란 3개 (gr.Dropdown): "ID · 상품명" 표시, 상품 ID 전달
           (선택지·활성 여부는 시작·다음 일차 진행 시 _rankDropdownUpdates로 갱신)
         - 하루 진행 버튼
@@ -521,6 +553,15 @@ class ApplicationGUI:
         with gr.Column(visible=(self._current_screen == DAILY_SCREEN)) as screen:
             gr.Markdown("## Daily Operation")
             self._day_info = gr.Markdown()
+            self._hint_button = gr.Button("Hint", size="sm")
+            with gr.Column(visible=False, elem_classes=["hint-popup"]) as popup:
+                with gr.Column(elem_classes=["hint-popup-box"]):
+                    gr.Markdown("### Dress by Temperature")
+                    gr.Image(
+                        value=TEMPERATURE_GUIDE_IMAGE, show_label=False, interactive=False, buttons=[]
+                    )
+                    self._hint_close_button = gr.Button("Close")
+            self._hint_popup = popup
             self._stock_table = gr.Dataframe(
                 headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="Current Stock", interactive=False
             )
@@ -622,7 +663,7 @@ class ApplicationGUI:
 
         - 1·2·3순위 상품 ID로 simulateDay(order) 호출
         - 판매 연출: 일별 운영 화면의 Day별 결과에 시간대별 판매 상황을 ANIMATION_STEP_SECONDS 간격으로 yield
-          (연출 중 하루 진행·이전·다음·홈 버튼 잠금, 연출 후 해제, 표 행 순서는 그날 최종 수요 순으로 고정)
+          (연출 중 하루 진행·이전·다음·홈·힌트 버튼 잠금, 연출 후 해제, 표 행 순서는 그날 최종 수요 순으로 고정)
         - Day별 결과 보기는 방금 진행한 영업일로 이동
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
         - 1·2·3순위 상품 선택란: 다음 일차로 넘어갈 때 선택 해제, 재고 있는 상품만 선택지로 갱신,
@@ -632,14 +673,14 @@ class ApplicationGUI:
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 4개, 당일 정보, 재고 표,
           일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개,
-          하루 진행 버튼, 진열 선택 3개, 도전 기록, 일별 운영 화면의 홈 버튼, 진행 중인 도전
+          하루 진행 버튼, 진열 선택 3개, 도전 기록, 일별 운영 화면의 홈 버튼, 힌트 버튼, 진행 중인 도전
         """
         try:
             result = simulation.simulateDay([rank1, rank2, rank3])
         except ValueError as error:
             gr.Warning(str(error))
             yield (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
-                   *([gr.skip()] * 19))
+                   *([gr.skip()] * 20))
             return
 
         view_day = result["day"]
@@ -660,6 +701,7 @@ class ApplicationGUI:
                 gr.Button(interactive=False),
                 *([gr.skip()] * 4),
                 gr.Button(interactive=False),
+                gr.Button(interactive=False),
                 gr.skip(),
             )
             time.sleep(ANIMATION_STEP_SECONDS)
@@ -679,6 +721,7 @@ class ApplicationGUI:
                 *([gr.skip()] * 3),
                 [*history, final_results],
                 gr.Button(interactive=True),
+                gr.Button(interactive=True),
                 None,
             )
             return
@@ -695,6 +738,7 @@ class ApplicationGUI:
             gr.Button(interactive=True),
             *_rankDropdownUpdates(simulation),
             gr.skip(),
+            gr.Button(interactive=True),
             gr.Button(interactive=True),
             gr.skip(),
         )
@@ -716,6 +760,20 @@ class ApplicationGUI:
         """
         day = min(view_day + 1, len(simulation.getDailyResults()))
         return (day, *_dayViewUpdates(simulation, day, self._temperature_band_labels))
+
+    def handleHintOpen(self):
+        """힌트 버튼 클릭 이벤트 처리
+
+        - 기온별 옷차림 힌트 팝업 영역 표시
+        """
+        return gr.Column(visible=True)
+
+    def handleHintClose(self):
+        """힌트 팝업 닫기 버튼 클릭 이벤트 처리
+
+        - 기온별 옷차림 힌트 팝업 영역 숨김
+        """
+        return gr.Column(visible=False)
 
     def handleHome(self, simulation, history, progress):
         """홈 버튼 클릭 이벤트 처리 (재고 배분·일별 운영·최종 결과 화면 공용)
@@ -783,6 +841,7 @@ class ApplicationGUI:
         """gr.Blocks 안에 4개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
 
         - 현재 재고 표의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
+        - 힌트 팝업 CSS(HINT_POPUP_CSS) 적용
         """
         gr.set_static_paths(paths=["images"])
         with gr.Blocks(title="7-Day Pop-Up Store Sales Strategy Simulator") as demo:
@@ -832,9 +891,11 @@ class ApplicationGUI:
                 inputs=[self._simulation_state, self._history_state, *self._rank_dropdowns],
                 outputs=[*states, *screens, *daily_outputs, *final_outputs, self._next_day_button,
                          *self._rank_dropdowns, self._history_state, self._daily_home_button,
-                         self._progress_state],
+                         self._hint_button, self._progress_state],
                 show_progress="hidden",  # 연출 중 로딩 표시가 표를 가리지 않도록 숨김
             )
+            self._hint_button.click(self.handleHintOpen, outputs=self._hint_popup, show_progress="hidden")
+            self._hint_close_button.click(self.handleHintClose, outputs=self._hint_popup, show_progress="hidden")
             for viewer in (self._daily_viewer, self._final_viewer):
                 previous_button, next_button = viewer[2], viewer[3]
                 previous_button.click(
@@ -876,4 +937,4 @@ class ApplicationGUI:
                 js=NEW_CHALLENGE_CONFIRM_JS,  # 진행 중인 도전이 있으면 확인창 표시
             )
 
-        demo.launch()
+        demo.launch(css=HINT_POPUP_CSS)
