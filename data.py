@@ -29,7 +29,7 @@ CAP_WEATHER_FACTORS = {
 
 # 날씨 수요 가중치: UV 우산(P06). 맑은 날에는 양산 용도로도 수요가 발생한다고 가정
 UMBRELLA_WEATHER_FACTORS = {
-    "Sunny": Decimal("0.70"),
+    "Sunny": Decimal("0.40"),
     "Cloudy": Decimal("0.50"),
     "Rainy": Decimal("1.00"),
 }
@@ -56,7 +56,7 @@ def _temperature_factors(*values):
 # 기온 수요 가중치 (20~22°C, 17~19°C, 12~16°C, 9~11°C, 5~8°C)
 HOODIE_TEMPERATURE_FACTORS = _temperature_factors("0.50", "1.00", "1.00", "0.70", "0.40")
 TEE_TEMPERATURE_FACTORS = _temperature_factors("1.00", "0.60", "0.30", "0.15", "0.10")
-CAP_TEMPERATURE_FACTORS = _temperature_factors("1.00", "1.00", "1.00", "0.90", "0.80")
+CAP_TEMPERATURE_FACTORS = _temperature_factors("1.00", "1.00", "1.00", "0.70", "0.50")
 HOOD_JACKET_TEMPERATURE_FACTORS = _temperature_factors("0.40", "0.80", "1.00", "1.00", "0.60")
 FUR_JACKET_TEMPERATURE_FACTORS = _temperature_factors("0.10", "0.20", "0.50", "0.80", "1.00")
 UMBRELLA_TEMPERATURE_FACTORS = _temperature_factors("1.00", "1.00", "1.00", "1.00", "1.00")
