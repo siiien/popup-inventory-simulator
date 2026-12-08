@@ -1,78 +1,66 @@
 # 7-Day Pop-Up Store Sales Strategy Simulator
 
-Run a pop-up store for seven days by choosing the initial stock allocation and daily display rankings for six products. Allocate stock within the store's capacity, adjust your display strategy to the weather, temperature, and day of the week, and compare total revenue and lost sales due to stockouts.
+## Description
 
-**[Try the live simulator](https://popup-inventory-simulator.onrender.com)**
+A Python application for exploring inventory allocation and sales strategy in a seven-day fashion pop-up store. Users manage six products with different prices and demand patterns, decide how much stock to bring from the warehouse, and choose which products receive the most prominent display positions each day.
 
-<a href="https://popup-inventory-simulator.onrender.com">
-  <img src="docs/assets/demo-qr.svg" width="160" alt="QR code linking to the live pop-up store simulator">
-</a>
+The simulator connects those decisions to measurable outcomes: daily demand, units sold, revenue, stockouts, and unsold inventory. Weather, temperature, and weekday conditions follow the same fixed schedule in every challenge, so users can compare strategies under consistent conditions.
 
-Scan the QR code or open the link to use the simulator without installing anything. If the free Render instance is asleep, the first page load may take about a minute.
+Developed as a Computer Programming term project, the application combines an object-oriented simulation model with a Gradio interface. Product data, inventory operations, demand calculations, and screen interactions are handled by separate classes.
 
-## Features
+## Objectives
 
-- **Initial stock allocation**: Check warehouse stock and choose how many units of each product to bring to the pop-up store, up to a combined total of 1,000 units.
-- **Daily display strategy**: Choose the first, second, and third display positions from products in stock, taking the day's weather and temperature into account.
-- **Sales animation and results**: Follow the hourly sales animation and review demand, units sold, lost sales, revenue, and remaining stock for each product.
-- **Challenge comparison**: Compare completed challenges on the home screen and use `Continue` to resume a challenge in progress.
-- **Temperature guide**: Open the clothing guide with the `Hint` button.
+**Simulation objective:** Maximize total sales revenue over seven days by allocating up to **1,000 units** across six products and adjusting the top three display positions each day. Stock is allocated once before opening, with no restocking during the event.
 
-## How to Play
+- **Explore inventory trade-offs:** Compare unmet demand caused by stockouts with the inventory left unsold at the end of the event.
+- **Evaluate daily merchandising decisions:** Observe how display priority interacts with product-specific weather and temperature factors and weekday demand.
+- **Practice object-oriented application design:** Separate product information, stock management, simulation rules, and the user interface into `Product`, `Inventory`, `Simulation`, and `ApplicationGUI`.
 
-The controls and table headings use English. The screenshots below were captured while using the deployed application.
+## Demo & User Interface
 
-### 1. Start a New Challenge
+The screenshots below show a complete example session in the desktop interface. They are captured at a 1920-pixel browser width; select an image to view the original resolution. To try the application, follow [Run Locally](#run-locally).
 
-Select `New Challenge` on the home screen. If a challenge is already in progress, a confirmation dialog asks whether to discard its progress. Completed challenge records remain available within the same session.
+### Challenge Dashboard
 
-![Home screen before starting a challenge](docs/screenshots/01-home.jpg)
+The home screen provides `New Challenge`, access to completed challenge records, and `Continue` when a challenge is in progress. Starting another challenge asks for confirmation before discarding unfinished progress. Completed records remain available within the same session.
 
-### 2. Allocate Initial Stock
+![Challenge dashboard before starting a simulation](docs/screenshots/01-home.jpg)
 
-Enter quantities in each product's `Allocation` field or use the `+50` and `+100` buttons. Quantities must be nonnegative integers, must not exceed the product's warehouse stock, and must fit within the pop-up store's total capacity. You do not have to allocate exactly 1,000 units.
+### Initial Stock Allocation
 
-Check the allocation total and available space under `Allocated` and `Remaining`, then select `Start`. Stock is allocated once at the beginning; there is no restocking during the seven-day operation.
+Product cards show photos, prices, and available warehouse stock. Users enter quantities in `Allocation` or use `+50` and `+100`; the `Allocated` and `Remaining` indicators summarize capacity usage before `Start`.
 
-<details>
-<summary>View the initial stock allocation screen</summary>
+Quantities must be nonnegative integers within each product's warehouse stock and the store's combined 1,000-unit capacity. Allocating exactly 1,000 units is optional. This initial allocation supplies the entire seven-day event.
 
-![Product photos, warehouse stock, and allocation inputs for all six products](docs/screenshots/02-allocation.jpg)
+![Desktop allocation screen with six product cards and capacity indicators](docs/screenshots/02-allocation.jpg)
 
-</details>
+### Daily Operations
 
-### 3. Run Each Day
+The operating screen brings together the day's conditions, current stock, and three display selections. Users choose distinct products for `Rank 1 Product`, `Rank 2 Product`, and `Rank 3 Product`, then select `Run Day`. Sold-out products are removed from the choices; when fewer than three products remain in stock, only the required positions need to be filled. Products outside the top three still sell with a lower display factor.
 
-Review the day's conditions, choose `Rank 1 Product`, `Rank 2 Product`, and `Rank 3 Product`, and select `Run Day`.
+![Desktop operating screen with daily conditions, stock, and display rankings](docs/screenshots/03-daily-operation.jpg)
 
-- Each display position must contain a different product.
-- Sold-out products are removed from the choices. If only one or two products remain in stock, fill only the required positions.
-- Products outside the top three can still sell, using a lower display factor.
-- Display selections are cleared after each day, so choose them again for the next day.
-
-![Daily operation screen with weather, current stock, and display selections](docs/screenshots/03-daily-operation.jpg)
-
-`Run Day` displays sales across nine hourly intervals, from 11:00-12:00 through 19:00-20:00. The application advances to the next day after the animation finishes. Use `◀ Previous Day` and `Next Day ▶` to review completed days; these buttons do not rewind or recalculate the simulation.
+Each run animates sales across nine hourly intervals, from 11:00-12:00 through 19:00-20:00, then advances to the next day. The results table reports demand, units sold, lost sales, revenue, and remaining stock. Display selections are cleared for the next day. `◀ Previous Day` and `Next Day ▶` browse completed results without rewinding the simulation.
 
 <details>
-<summary>View daily sales results</summary>
+<summary>Daily sales results</summary>
 
-![First-day sales results and the remaining stock for the second day](docs/screenshots/05-daily-results.jpg)
+![First-day sales results alongside the next day's operating conditions](docs/screenshots/05-daily-results.jpg)
 
 </details>
 
 <details>
-<summary>View the temperature guide</summary>
+<summary>Temperature guide</summary>
 
-Select `Hint` to open the guide and `Close` to dismiss it. The image provides clothing suggestions; demand is calculated using the product-specific factors defined in the code.
+`Hint` opens a clothing guide, and `Close` dismisses it. The guide provides clothing suggestions; demand uses the product-specific factors defined in the code.
 
-![Clothing guide organized by temperature](docs/screenshots/04-temperature-hint.jpg)
+![Temperature guide displayed over the desktop operating screen](docs/screenshots/04-temperature-hint.jpg)
 
 </details>
 
-### 4. Review Results and Compare Challenges
+### Results and Strategy Comparison
 
-After seven days, `Final Results` shows total revenue and cumulative results for each product.
+After seven days, `Final Results` displays total revenue and cumulative product results alongside the daily sales report.
 
 | Field | Meaning |
 |---|---|
@@ -80,14 +68,14 @@ After seven days, `Final Results` shows total revenue and cumulative results for
 | Lost to Sold-Out | Cumulative units of demand that could not be fulfilled because stock was unavailable |
 | Remaining (Before Return) | Units left after the final day's sales, before being returned to the warehouse |
 
-![Final results after completing all seven days](docs/screenshots/06-final-results.jpg)
+![Desktop results screen showing total revenue and complete product tables](docs/screenshots/06-final-results.jpg)
 
-Return to `Home` to see completed challenges in `Challenge History`. Select a challenge under `Challenge Details` to compare its total revenue and product results. If you return home during a challenge, use `Continue` to resume it.
+Returning to `Home` adds the completed run to `Challenge History`. `Challenge Details` shows its revenue and product results, allowing comparison with other completed strategies in the same session.
 
 <details>
-<summary>View completed challenge history</summary>
+<summary>Completed challenge history</summary>
 
-![Home screen showing a completed challenge and its product results](docs/screenshots/07-challenge-history.jpg)
+![Challenge history with the completed run and its product results](docs/screenshots/07-challenge-history.jpg)
 
 </details>
 
@@ -178,13 +166,13 @@ The `-` marker denotes internal attributes following Python's single-underscore 
 | [gui.py](gui.py) | `ApplicationGUI`: builds screens and handles input, the sales animation, and challenge history |
 | [requirements.txt](requirements.txt) | Pins the Python dependency version |
 | [docs/diagrams/](docs/diagrams/) | Class relationship overview and detailed class diagrams |
-| [docs/screenshots/](docs/screenshots/) | Screenshots captured from the deployed application |
+| [docs/screenshots/](docs/screenshots/) | Desktop screenshots of an example simulation session |
 
 `main.py` passes the `Product` list and `Inventory` object to `Simulation`. The GUI uses `Simulation` methods to read state and advance the operation.
 
 ## Run Locally
 
-The product images and `.python-version` file used for deployment are currently included on the `develop` branch, so the instructions below use that branch. The Python code and simulation logic on `main` are the same, but product images have not yet been added to `main`.
+The `develop` branch includes the product images and `.python-version` file needed for this setup, so the instructions below use that branch. The Python code and simulation logic on `main` are the same, but product images have not yet been added to `main`.
 
 ```sh
 git clone --branch develop https://github.com/siiien/popup-inventory-simulator.git
@@ -206,9 +194,9 @@ py -3.12 -m venv .venv
 
 If product images are missing, check the `images/` directory on the repository's `develop` branch. The required files are `P01.png` through `P06.png` and `temperature_guide.png`. Run the application from the project root because it uses relative image paths.
 
-## Deploy on Render
+## Optional Deployment on Render
 
-In Render, select **New → Web Service** and connect the GitHub repository.
+To host your own instance, select **New → Web Service** in Render and connect the GitHub repository.
 
 | Setting | Value |
 |---|---|
@@ -226,8 +214,6 @@ GRADIO_SERVER_NAME=0.0.0.0 GRADIO_SERVER_PORT=$PORT python main.py
 
 The `.python-version` file on `develop` selects Python `3.12`. Make sure the image assets are also committed to Git. Select **Deploy Web Service**, then open the public URL shown on the service page. With GitHub integration and automatic deployment enabled, pushes to the linked branch trigger a new deployment.
 
-Redeploying the same Render service keeps its public URL, so the QR code above can continue to be used. A free instance sleeps after 15 minutes without incoming traffic and restarts on the next visit. Before presenting, open the live link and scan the QR code on a phone to confirm access.
-
 References: [Render Web Services](https://render.com/docs/web-services), [Free instance limits](https://render.com/docs/free), [Setting the Python version](https://render.com/docs/python-version).
 
 ## State and Limitations
@@ -241,7 +227,7 @@ References: [Render Web Services](https://render.com/docs/web-services), [Free i
 
 ## Example Used in the Screenshots
 
-The screenshots were captured on December 9, 2026, after completing all seven days with the choices below. Running the same inputs through the calculation code on `main` produced matching results. This example demonstrates the application; it is not a claim of the highest possible revenue.
+The desktop screenshots were captured on December 9, 2026, using the choices below for a complete seven-day session. Running the same inputs through the calculation code on `main` produced matching results. This example demonstrates the application; it is not a claim of the highest possible revenue.
 
 <details>
 <summary>Show the stock allocation, daily rankings, and results</summary>
