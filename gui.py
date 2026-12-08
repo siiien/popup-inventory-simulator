@@ -9,6 +9,7 @@
 - 입력 오류는 gr.Warning 팝업 알림으로 안내
 - 일별 운영 화면의 힌트 버튼으로 기온별 옷차림 이미지 팝업 표시 (숨긴 화면 영역을 CSS로 화면 위에 표시)
 - 하루 진행 시 판매 결과를 시간대별로 나눠 차례로 표시 (yield 사용)
+- 기본 테마의 대표색·보조색을 버건디로 통일 (주요 버튼, 선택 강조, 입력란 테두리, 링크 등)
 """
 
 import os
@@ -41,6 +42,17 @@ ANIMATION_STEP_SECONDS = 0.6
 
 # 배분 수량 빠른 추가 버튼 값 (누를 때마다 누적, 창고 재고보다 큰 값은 버튼 생략)
 QUICK_ALLOCATION_VALUES = [50, 100]
+
+# 대표색: 버건디 (#6d2944 기준, 50은 흰색 쪽·950은 검은색 쪽으로 단계별 혼합)
+# - 대표색 사용 위치: 500 주요 버튼, 600 버튼 마우스 올림, 50·200·300 선택 강조 배경·테두리
+# - 보조색 사용 위치: 300 입력란 선택 시 테두리, 500~700 링크 글자
+BURGUNDY = gr.themes.Color(
+    c50="#f8f4f6", c100="#f0eaec", c200="#dacad0", c300="#bd9fab", c400="#99697c",
+    c500="#6d2944", c600="#5d233a", c700="#4c1d30", c800="#3c1725", c900="#2c101b",
+    c950="#1b0a11", name="burgundy",
+)
+# 앱 테마 (launch()에서 적용): 기본 테마의 대표색·보조색을 버건디로 교체
+APP_THEME = gr.themes.Default(primary_hue=BURGUNDY, secondary_hue=BURGUNDY)
 
 # 힌트 팝업: 기온별 옷차림 이미지 경로
 TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
@@ -843,7 +855,7 @@ class ApplicationGUI:
         """gr.Blocks 안에 4개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
 
         - 현재 재고 표의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
-        - 힌트 팝업 CSS(HINT_POPUP_CSS) 적용
+        - 힌트 팝업 CSS(HINT_POPUP_CSS)와 버건디 테마(APP_THEME) 적용
         """
         gr.set_static_paths(paths=["images"])
         with gr.Blocks(title="7-Day Pop-Up Store Sales Strategy Simulator") as demo:
@@ -939,4 +951,4 @@ class ApplicationGUI:
                 js=NEW_CHALLENGE_CONFIRM_JS,  # 진행 중인 도전이 있으면 확인창 표시
             )
 
-        demo.launch(css=HINT_POPUP_CSS)
+        demo.launch(css=HINT_POPUP_CSS, theme=APP_THEME)
