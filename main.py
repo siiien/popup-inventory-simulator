@@ -1,7 +1,7 @@
 """프로그램 실행 파일
 
 - data.py의 고정 데이터로 Product, Inventory, Simulation 객체 생성
-- Simulation 객체를 ApplicationGUI에 전달한 뒤 Gradio 앱 실행
+- Simulation 객체와 기온 구간 라벨을 ApplicationGUI에 전달한 뒤 Gradio 앱 실행
 """
 
 from data import (
@@ -9,6 +9,7 @@ from data import (
     POPUP_CAPACITY,
     PRODUCT_DATA,
     SIZE,
+    TEMPERATURE_BAND_LABELS,
     TEMPERATURE_SCHEDULE,
     WEATHER_SCHEDULE,
     WEEKDAY_FACTORS,
@@ -42,9 +43,9 @@ def createSimulation():
 
 
 def main():
-    """Simulation 객체 생성 후 ApplicationGUI에 전달, Gradio 앱 실행"""
+    """Simulation 객체 생성 후 기온 구간 라벨과 함께 ApplicationGUI에 전달, Gradio 앱 실행"""
     simulation = createSimulation()
-    app = ApplicationGUI(simulation)
+    app = ApplicationGUI(simulation, TEMPERATURE_BAND_LABELS)
     app.launch()
 
 

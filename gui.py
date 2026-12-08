@@ -19,13 +19,13 @@ DAILY_SCREEN = 1       # 일별 운영
 RESULT_SCREEN = 2      # 최종 결과
 
 # 표 열 이름
-STOCK_HEADERS = ["사진", "상품 ID", "상품명", "현재 재고"]
+STOCK_HEADERS = ["Photo", "Product ID", "Product", "Stock"]
 STOCK_DATATYPES = ["html", "str", "str", "number"]  # 사진 열은 HTML <img>로 표시
 
 # 표 안 사진 높이 (px)
 THUMBNAIL_HEIGHT = 40
-DAY_RESULT_HEADERS = ["상품 ID", "상품명", "진열 순위", "수요", "판매량", "놓친 판매량", "매출", "잔여 재고"]
-FINAL_HEADERS = ["상품 ID", "상품명", "누적 판매량", "품절로 놓친 판매량", "잔여 재고 (반환 전)"]
+DAY_RESULT_HEADERS = ["Product ID", "Product", "Display Rank", "Demand", "Sold", "Lost Sales", "Revenue", "Remaining"]
+FINAL_HEADERS = ["Product ID", "Product", "Total Sold", "Lost to Sold-Out", "Remaining (Before Return)"]
 
 # 하루 판매 연출: 시간대 시작 시각(11시~19시)과 시간대별 수요 비율(%, 합 100)
 # 점심(12~14시)과 저녁(17~19시)에 손님이 몰리는 고정 패턴
@@ -40,7 +40,7 @@ QUICK_ALLOCATION_VALUES = [50, 100]
 
 def _formatWon(amount):
     """금액 문자열 반환 (예: 62000 → "62,000원")"""
-    return f"{amount:,}원"
+    return f"₩{amount:,}"
 
 
 def _allocationSummaryText(total, capacity):
@@ -50,8 +50,8 @@ def _allocationSummaryText(total, capacity):
     - 수용량 초과: "배분 합계: 1,050개 / 1,000개 · 50개 초과"
     """
     if total <= capacity:
-        return f"**배분 합계: {total:,}개 / {capacity:,}개 · 남은 수량: {capacity - total:,}개**"
-    return f"**배분 합계: {total:,}개 / {capacity:,}개 · {total - capacity:,}개 초과**"
+        return f"**Allocated: {total:,} / {capacity:,} · Remaining: {capacity - total:,}**"
+    return f"**Allocated: {total:,} / {capacity:,} · Over by {total - capacity:,}**"
 
 
 def _addQuickAllocation(current, quantity, stock):
@@ -71,12 +71,13 @@ def _screenUpdates(screen):
     )
 
 
-def _dayInfoText(simulation):
+def _dayInfoText(simulation, temperature_band_labels):
     """당일 일차·요일·날씨·기온 안내 문구 반환"""
     info = simulation.getDayInfo()
     return (
-        f"### Day {info['day']} · {info['weekday']}요일\n"
-        f"날씨: {info['weather']} · 기온: {info['temperature']}°C ({info['temperature_band']} 구간)"
+        f"### Day {info['day']} · {info['weekday']}\n"
+        f"Weather: {info['weather']} · Temp: {info['temperature']}°C "
+        f"({temperature_band_labels[info['temperature_band']]}, {info['temperature_band']})"
     )
 
 
@@ -101,17 +102,19 @@ def _stockRows(simulation):
     ]
 
 
-def _dayResultText(results, day):
+def _dayResultText(results, day, temperature_band_labels):
     """해당 영업일의 요일·날씨·기온, 당일 매출, 그날까지의 누적 매출 문구 반환
 
     - results: 일별 결과 리스트, day: 표시할 영업일 (1부터)
+    - temperature_band_labels: 기온 구간별 체감 라벨
     """
     result = results[day - 1]
     total = sum(daily["total_revenue"] for daily in results[:day])
     return (
-        f"### Day {result['day']} ({result['weekday']}) 결과\n"
-        f"날씨: {result['weather']} · 기온: {result['temperature']}°C ({result['temperature_band']} 구간)  \n"
-        f"당일 매출: {_formatWon(result['total_revenue'])} · 누적 매출: {_formatWon(total)}"
+        f"### Day {result['day']} ({result['weekday']}) Results\n"
+        f"Weather: {result['weather']} · Temp: {result['temperature']}°C "
+        f"({temperature_band_labels[result['temperature_band']]}, {result['temperature_band']})  \n"
+        f"Daily Revenue: {_formatWon(result['total_revenue'])} · Total Revenue: {_formatWon(total)}"
     )
 
 
@@ -134,7 +137,7 @@ def _dayResultRows(simulation, result, sort_demand=None):
     for product in products:
         product_id = product.getProductId()
         if product_id in result["order"]:
-            rank = f"{result['order'].index(product_id) + 1}순위"
+            rank = f"Rank {result['order'].index(product_id) + 1}"
         else:
             rank = "-"
         rows.append([
@@ -145,7 +148,7 @@ def _dayResultRows(simulation, result, sort_demand=None):
             result["sold"][product_id],
             result["lost"][product_id],
             _formatWon(result["revenue"][product_id]),
-            result["remaining"][product_id] if result["remaining"][product_id] > 0 else "품절",
+            result["remaining"][product_id] if result["remaining"][product_id] > 0 else "Sold Out",
         ])
     return rows
 
@@ -190,37 +193,40 @@ def _hourlySteps(simulation, result):
     return steps
 
 
-def _hourlyStepText(results, step):
+def _hourlyStepText(results, step, temperature_band_labels):
     """연출 단계의 영업 시간대, 당일 매출·누적 매출, 그때까지의 품절 안내 문구 반환
 
     - results: 일별 결과 리스트 (누적 매출 계산용), step: _hourlySteps의 단계 dict
+    - temperature_band_labels: 기온 구간별 체감 라벨
     """
     total = sum(daily["total_revenue"] for daily in results[:step["day"] - 1]) + step["total_revenue"]
     text = (
-        f"### Day {step['day']} ({step['weekday']}) 영업 중 · {step['hour']}:00~{step['hour'] + 1}:00\n"
-        f"날씨: {step['weather']} · 기온: {step['temperature']}°C ({step['temperature_band']} 구간)  \n"
-        f"당일 매출: {_formatWon(step['total_revenue'])} · 누적 매출: {_formatWon(total)}"
+        f"### Day {step['day']} ({step['weekday']}) Open · {step['hour']}:00~{step['hour'] + 1}:00\n"
+        f"Weather: {step['weather']} · Temp: {step['temperature']}°C "
+        f"({temperature_band_labels[step['temperature_band']]}, {step['temperature_band']})  \n"
+        f"Daily Revenue: {_formatWon(step['total_revenue'])} · Total Revenue: {_formatWon(total)}"
     )
     if step["sold_out"]:
-        text += "  \n**품절: " + " · ".join(
-            f"{hour}시 {product_id}" for hour, product_id in step["sold_out"]
+        text += "  \n**Sold out: " + " · ".join(
+            f"{product_id} at {hour}:00" for hour, product_id in step["sold_out"]
         ) + "**"
     return text
 
 
-def _dayViewUpdates(simulation, day):
+def _dayViewUpdates(simulation, day, temperature_band_labels):
     """Day별 결과 보기 영역의 화면 값 반환
 
     - day: 표시할 영업일 (1부터), 0이면 진행한 영업일 없음 안내
+    - temperature_band_labels: 기온 구간별 체감 라벨
     - 첫 날에서는 이전 버튼, 마지막으로 진행한 날에서는 다음 버튼 비활성
     - 반환 순서: 결과 요약, 결과 표, 이전 버튼, 다음 버튼
     """
     results = simulation.getDailyResults()
     if day == 0:
-        return ("### 일별 결과\n아직 진행한 영업일 없음", [],
+        return ("### Daily Results\nNo days run yet", [],
                 gr.Button(interactive=False), gr.Button(interactive=False))
     return (
-        _dayResultText(results, day),
+        _dayResultText(results, day, temperature_band_labels),
         _dayResultRows(simulation, results[day - 1]),
         gr.Button(interactive=(day > 1)),
         gr.Button(interactive=(day < len(results))),
@@ -229,7 +235,7 @@ def _dayViewUpdates(simulation, day):
 
 def _finalResultText(final_results):
     """7일간 총매출 안내 문구 반환"""
-    return f"## 7일간 총매출: {_formatWon(final_results['total_revenue'])}"
+    return f"## 7-Day Total Revenue: {_formatWon(final_results['total_revenue'])}"
 
 
 def _finalResultRows(simulation, final_results):
@@ -254,10 +260,12 @@ def _finalResultRows(simulation, final_results):
 
 
 class ApplicationGUI:
-    def __init__(self, simulation):
+    def __init__(self, simulation, temperature_band_labels):
         # main.py에서 생성한 Simulation 객체. launch()에서 gr.State의 초기값으로 사용하며,
         # gr.State가 세션마다 복사하여 세션별로 재고·진행 일차·판매 결과 유지
         self._simulation = simulation
+        # main.py에서 전달한 기온 구간별 체감 라벨 (화면 표시용)
+        self._temperature_band_labels = temperature_band_labels
         # 현재 표시할 화면 번호 (0: 초기 재고 배분, 1: 일별 운영, 2: 최종 결과).
         # launch()에서 gr.State의 초기값으로 사용하며, 화면 영역의 표시 여부 결정
         self._current_screen = ALLOCATION_SCREEN
@@ -294,7 +302,7 @@ class ApplicationGUI:
         """
         products = self._simulation.getProducts()
         with gr.Column(visible=(self._current_screen == ALLOCATION_SCREEN)) as screen:
-            gr.Markdown("## 초기 재고 배분\n창고 재고 중 팝업스토어로 가져갈 수량을 상품별로 입력")
+            gr.Markdown("## Initial Stock Allocation\nEnter the quantity of each product to bring to the pop-up store")
             for row_start in range(0, len(products), 3):
                 with gr.Row():
                     for product in products[row_start:row_start + 3]:
@@ -308,8 +316,8 @@ class ApplicationGUI:
                             )
                             gr.Markdown(
                                 f"**{product.getProductId()} · {product.getName()}**\n\n"
-                                f"판매 가격: {_formatWon(product.getPrice())}  \n"
-                                f"초기 창고 재고: {self._simulation.getWarehouseStock(product.getProductId()):,}개"
+                                f"Price: {_formatWon(product.getPrice())}  \n"
+                                f"Warehouse Stock: {self._simulation.getWarehouseStock(product.getProductId()):,}"
                             )
                             warehouse_stock = self._simulation.getWarehouseStock(product.getProductId())
                             card_buttons = []    # 이 카드의 빠른 추가 버튼 (버튼, 수량) 목록
@@ -318,14 +326,14 @@ class ApplicationGUI:
                                     if quantity <= warehouse_stock:
                                         button = gr.Button(f"+{quantity}", size="sm", min_width=40)
                                         card_buttons.append((button, quantity))
-                            allocation_input = gr.Number(label="배분 수량", value=0, precision=0)
+                            allocation_input = gr.Number(label="Allocation", value=0, precision=0)
                             self._allocation_inputs.append(allocation_input)
                             for button, quantity in card_buttons:
                                 self._quick_buttons.append((button, allocation_input, quantity, warehouse_stock))
             self._allocation_summary = gr.Markdown(
                 _allocationSummaryText(0, self._simulation.getCapacity())
             )
-            self._start_button = gr.Button("시작", variant="primary")
+            self._start_button = gr.Button("Start", variant="primary")
         self._allocation_screen = screen
 
     def showDailyScreen(self):
@@ -341,17 +349,17 @@ class ApplicationGUI:
             for product in self._simulation.getProducts()
         ]
         with gr.Column(visible=(self._current_screen == DAILY_SCREEN)) as screen:
-            gr.Markdown("## 일별 운영")
+            gr.Markdown("## Daily Operation")
             self._day_info = gr.Markdown()
             self._stock_table = gr.Dataframe(
-                headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="현재 재고", interactive=False
+                headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="Current Stock", interactive=False
             )
             with gr.Row():
                 self._rank_dropdowns = [
-                    gr.Dropdown(choices=choices, value=None, label=f"{rank}순위 상품")
+                    gr.Dropdown(choices=choices, value=None, label=f"Rank {rank} Product")
                     for rank in (1, 2, 3)
                 ]
-            self._next_day_button = gr.Button("하루 진행", variant="primary")
+            self._next_day_button = gr.Button("Run Day", variant="primary")
             self._daily_viewer = self.showDayViewer()
         self._daily_screen = screen
 
@@ -364,13 +372,13 @@ class ApplicationGUI:
         - 다시 시작 버튼
         """
         with gr.Column(visible=(self._current_screen == RESULT_SCREEN)) as screen:
-            gr.Markdown("## 최종 결과")
+            gr.Markdown("## Final Results")
             self._final_result_text = gr.Markdown()
             self._final_result_table = gr.Dataframe(
-                headers=FINAL_HEADERS, label="상품별 결과", interactive=False
+                headers=FINAL_HEADERS, label="Results by Product", interactive=False
             )
             self._final_viewer = self.showDayViewer()
-            self._restart_button = gr.Button("다시 시작", variant="primary")
+            self._restart_button = gr.Button("Restart", variant="primary")
         self._result_screen = screen
 
     def showDayViewer(self):
@@ -381,10 +389,10 @@ class ApplicationGUI:
         - 반환값: (결과 요약, 결과 표, 이전 버튼, 다음 버튼)
         """
         with gr.Row():
-            previous_button = gr.Button("◀ 이전 날", interactive=False)
-            next_button = gr.Button("다음 날 ▶", interactive=False)
+            previous_button = gr.Button("◀ Previous Day", interactive=False)
+            next_button = gr.Button("Next Day ▶", interactive=False)
         text = gr.Markdown()
-        table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="일별 결과", interactive=False)
+        table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="Daily Results", interactive=False)
         return text, table, previous_button, next_button
 
     def handleAllocationChange(self, simulation, *allocation_values):
@@ -399,7 +407,7 @@ class ApplicationGUI:
         total = 0
         for product_id, value in zip(product_ids, allocation_values):
             if value is not None and value < 0:
-                gr.Warning(f"{product_id}: 배분 수량은 0 이상만 입력 가능 (0으로 변경)")
+                gr.Warning(f"{product_id}: Allocation must be 0 or more (reset to 0)")
                 input_updates.append(0)
             else:
                 input_updates.append(gr.skip())
@@ -429,9 +437,9 @@ class ApplicationGUI:
             DAILY_SCREEN,
             0,
             *_screenUpdates(DAILY_SCREEN),
-            _dayInfoText(simulation),
+            _dayInfoText(simulation, self._temperature_band_labels),
             _stockRows(simulation),
-            *_dayViewUpdates(simulation, 0),
+            *_dayViewUpdates(simulation, 0, self._temperature_band_labels),
         )
 
     def handleNextDay(self, simulation, rank1, rank2, rank3):
@@ -466,7 +474,7 @@ class ApplicationGUI:
                 *_screenUpdates(DAILY_SCREEN),
                 gr.skip(),
                 gr.skip(),
-                _hourlyStepText(results, step),
+                _hourlyStepText(results, step, self._temperature_band_labels),
                 _dayResultRows(simulation, step, result["demand"]),
                 gr.Button(interactive=False),
                 gr.Button(interactive=False),
@@ -485,7 +493,7 @@ class ApplicationGUI:
                 *([gr.skip()] * 6),
                 _finalResultText(final_results),
                 _finalResultRows(simulation, final_results),
-                *_dayViewUpdates(simulation, view_day),
+                *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
                 gr.Button(interactive=True),
             )
             return
@@ -495,9 +503,9 @@ class ApplicationGUI:
             DAILY_SCREEN,
             view_day,
             *_screenUpdates(DAILY_SCREEN),
-            _dayInfoText(simulation),
+            _dayInfoText(simulation, self._temperature_band_labels),
             _stockRows(simulation),
-            *_dayViewUpdates(simulation, view_day),
+            *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
             *([gr.skip()] * 6),
             gr.Button(interactive=True),
         )
@@ -509,7 +517,7 @@ class ApplicationGUI:
         - 반환 순서: 보고 있는 영업일, Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
         """
         day = min(max(view_day - 1, 1), len(simulation.getDailyResults()))
-        return (day, *_dayViewUpdates(simulation, day))
+        return (day, *_dayViewUpdates(simulation, day, self._temperature_band_labels))
 
     def handleNextResult(self, simulation, view_day):
         """다음 날 버튼 클릭 이벤트 처리
@@ -518,7 +526,7 @@ class ApplicationGUI:
         - 반환 순서: 보고 있는 영업일, Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
         """
         day = min(view_day + 1, len(simulation.getDailyResults()))
-        return (day, *_dayViewUpdates(simulation, day))
+        return (day, *_dayViewUpdates(simulation, day, self._temperature_band_labels))
 
     def handleRestart(self, simulation):
         """다시 시작 버튼 클릭 이벤트 처리
@@ -542,10 +550,10 @@ class ApplicationGUI:
             None, None, None,
             "",
             [],
-            *_dayViewUpdates(simulation, 0),
+            *_dayViewUpdates(simulation, 0, self._temperature_band_labels),
             "",
             [],
-            *_dayViewUpdates(simulation, 0),
+            *_dayViewUpdates(simulation, 0, self._temperature_band_labels),
         )
 
     def launch(self):
@@ -554,8 +562,8 @@ class ApplicationGUI:
         - 현재 재고 표의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
         """
         gr.set_static_paths(paths=["images"])
-        with gr.Blocks(title="7일 팝업스토어 매출 전략 시뮬레이터") as demo:
-            gr.Markdown("# 7일 팝업스토어 매출 전략 시뮬레이터")
+        with gr.Blocks(title="7-Day Pop-Up Store Sales Strategy Simulator") as demo:
+            gr.Markdown("# 7-Day Pop-Up Store Sales Strategy Simulator")
             self._simulation_state = gr.State(self._simulation)
             self._screen_state = gr.State(self._current_screen)
             self._view_day_state = gr.State(0)  # 0: 진행한 영업일 없음
