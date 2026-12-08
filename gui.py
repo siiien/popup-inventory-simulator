@@ -598,15 +598,15 @@ class ApplicationGUI:
     def showDayViewer(self):
         """Day별 결과 보기 영역 구성 (일별 운영·최종 결과 화면 공용)
 
-        - 이전 날·다음 날 버튼 (처음에는 비활성)
         - 해당 영업일의 결과 요약과 상품별 결과 표
+        - 이전 날·다음 날 버튼 (결과 표 아래 배치, 처음에는 비활성)
         - 반환값: (결과 요약, 결과 표, 이전 버튼, 다음 버튼)
         """
+        text = gr.Markdown()
+        table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="Daily Results", interactive=False)
         with gr.Row():
             previous_button = gr.Button("◀ Previous Day", interactive=False)
             next_button = gr.Button("Next Day ▶", interactive=False)
-        text = gr.Markdown()
-        table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="Daily Results", interactive=False)
         return text, table, previous_button, next_button
 
     def handleAllocationChange(self, simulation, *allocation_values):
