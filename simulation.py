@@ -8,6 +8,13 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
+# 채워야 할 진열 순위 수별 선택 안내 문구
+REQUIRED_RANK_MESSAGES = {
+    3: "Select products for ranks 1, 2, and 3",
+    2: "Select products for ranks 1 and 2",
+    1: "Select a product for rank 1",
+}
+
 
 class Simulation:
     def __init__(self, products, inventory, weather_schedule, temperature_schedule,
@@ -33,20 +40,39 @@ class Simulation:
     def validateDisplayOrder(self, order):
         """진열 순위 검증
 
-        - 상품 ID 3개를 선택했는지
+        - 채워야 할 순위 수: min(3, 재고 있는 상품 수)
+        - 앞 순위부터 그 수만큼 상품을 선택했는지, 나머지 순위는 비어 있는지 (빈 순위: None)
         - 중복된 상품이 없는지
         - 등록되지 않은 상품이 없는지
+        - 품절 상품이 없는지
+        - 재고 있는 상품이 없으면 3개 순위 모두 빈 상태로 통과
         - 통과 시 True 반환, 실패 시 ValueError 발생
         """
-        if order is None or len(order) != 3 or any(product_id is None for product_id in order):
-            raise ValueError("Select products for ranks 1, 2, and 3")
-        if len(set(order)) != 3:
-            raise ValueError(f"Duplicate products in display ranks ({', '.join(order)})")
+        in_stock_ids = self.getInStockProductIds()
+        required = min(3, len(in_stock_ids))
+
+        if order is None or len(order) != 3:
+            raise ValueError(REQUIRED_RANK_MESSAGES[3])
+        if any(product_id is None for product_id in order[:required]):
+            raise ValueError(REQUIRED_RANK_MESSAGES[required])
+
+        selected = [product_id for product_id in order if product_id is not None]
+        if len(selected) > required:
+            if required == 0:
+                raise ValueError("Leave all ranks empty (no products in stock)")
+            unit = "product" if required == 1 else "products"
+            raise ValueError(f"Leave ranks after rank {required} empty (only {required} {unit} in stock)")
+        if len(set(selected)) != len(selected):
+            raise ValueError(f"Duplicate products in display ranks ({', '.join(selected)})")
 
         product_ids = [product.getProductId() for product in self._products]
-        for product_id in order:
+        for product_id in selected:
             if product_id not in product_ids:
                 raise ValueError(f"Unregistered product ID ({product_id})")
+
+        sold_out = [product_id for product_id in selected if product_id not in in_stock_ids]
+        if sold_out:
+            raise ValueError(f"Sold-out products cannot be displayed ({', '.join(sold_out)})")
 
         return True
 
@@ -201,6 +227,14 @@ class Simulation:
     def getStock(self, product_id):
         """해당 상품의 팝업스토어 재고량 반환"""
         return self._inventory.getStock(product_id)
+
+    def getInStockProductIds(self):
+        """팝업스토어 재고가 1개 이상인 상품 ID 목록 반환 (상품 등록 순서)"""
+        return [
+            product.getProductId()
+            for product in self._products
+            if self._inventory.getStock(product.getProductId()) > 0
+        ]
 
     def getWarehouseStock(self, product_id):
         """해당 상품의 창고 재고량 반환"""
