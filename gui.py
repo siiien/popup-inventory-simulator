@@ -48,6 +48,7 @@ TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
 # - 바깥 영역: 화면 전체를 어둡게 덮는 배경, 가운데 정렬
 # - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
 HINT_POPUP_CSS = """
+.hint-row { justify-content: flex-end; }
 .hint-popup {
     position: fixed !important;
     inset: 0;
@@ -539,7 +540,7 @@ class ApplicationGUI:
         """일별 운영 화면 구성
 
         - 당일 일차·요일·날씨·기온, 상품별 현재 재고 표
-        - 힌트 버튼: 기온별 옷차림 이미지 팝업 표시 (팝업은 닫기 버튼으로만 닫힘, 판매 연출 중 버튼 잠금)
+        - 힌트 버튼: 순위 선택란 위 우측 배치, 기온별 옷차림 이미지 팝업 표시 (팝업은 닫기 버튼으로만 닫힘, 판매 연출 중 버튼 잠금)
         - 1·2·3순위 상품 선택란 3개 (gr.Dropdown): "ID · 상품명" 표시, 상품 ID 전달
           (선택지·활성 여부는 시작·다음 일차 진행 시 _rankDropdownUpdates로 갱신)
         - 하루 진행 버튼
@@ -553,7 +554,11 @@ class ApplicationGUI:
         with gr.Column(visible=(self._current_screen == DAILY_SCREEN)) as screen:
             gr.Markdown("## Daily Operation")
             self._day_info = gr.Markdown()
-            self._hint_button = gr.Button("Hint", size="sm")
+            self._stock_table = gr.Dataframe(
+                headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="Current Stock", interactive=False
+            )
+            with gr.Row(elem_classes=["hint-row"]):
+                self._hint_button = gr.Button("Hint", size="sm", scale=0, min_width=80)
             with gr.Column(visible=False, elem_classes=["hint-popup"]) as popup:
                 with gr.Column(elem_classes=["hint-popup-box"]):
                     gr.Markdown("### Dress by Temperature")
@@ -562,9 +567,6 @@ class ApplicationGUI:
                     )
                     self._hint_close_button = gr.Button("Close")
             self._hint_popup = popup
-            self._stock_table = gr.Dataframe(
-                headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="Current Stock", interactive=False
-            )
             with gr.Row():
                 self._rank_dropdowns = [
                     gr.Dropdown(choices=choices, value=None, label=f"Rank {rank} Product")
