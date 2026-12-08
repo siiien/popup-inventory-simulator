@@ -39,14 +39,14 @@ class Simulation:
         - 통과 시 True 반환, 실패 시 ValueError 발생
         """
         if order is None or len(order) != 3 or any(product_id is None for product_id in order):
-            raise ValueError("1·2·3순위 상품을 모두 선택해야 함")
+            raise ValueError("Select products for ranks 1, 2, and 3")
         if len(set(order)) != 3:
-            raise ValueError(f"진열 순위에 중복된 상품 존재 ({', '.join(order)})")
+            raise ValueError(f"Duplicate products in display ranks ({', '.join(order)})")
 
         product_ids = [product.getProductId() for product in self._products]
         for product_id in order:
             if product_id not in product_ids:
-                raise ValueError(f"등록되지 않은 상품 ID ({product_id})")
+                raise ValueError(f"Unregistered product ID ({product_id})")
 
         return True
 
@@ -91,7 +91,7 @@ class Simulation:
         - 반환값: 당일 결과 dict (_daily_results에 저장하는 기록과 동일)
         """
         if self.isFinished():
-            raise ValueError("7일간의 운영이 이미 종료됨")
+            raise ValueError("The 7-day operation has already ended")
 
         self.validateDisplayOrder(order)
         day_info = self.getDayInfo()
@@ -187,7 +187,7 @@ class Simulation:
         - 운영 종료 후 호출: ValueError 발생
         """
         if self.isFinished():
-            raise ValueError("7일간의 운영이 이미 종료됨")
+            raise ValueError("The 7-day operation has already ended")
 
         temperature, temperature_band = self._temperature_schedule[self._current_day]
         return {
