@@ -1,9 +1,10 @@
 """ApplicationGUI 클래스 (Gradio)
 
 - 브라우저에서 실행되는 화면과 사용자 입력 관리
-- gr.Blocks 안에 초기 재고 배분, 일별 운영, 최종 결과의 3개 화면 영역 구성
+- gr.Blocks 안에 홈, 초기 재고 배분, 일별 운영, 최종 결과의 4개 화면 영역 구성
 - 진행 단계에 따라 해당 화면 영역만 표시
-- Simulation 객체와 현재 화면 번호는 gr.State로 세션별 관리
+- Simulation 객체, 현재 화면 번호, 도전 기록은 gr.State로 세션별 관리 (새로고침 시 초기화)
+- 7일 운영을 마친 도전의 최종 결과를 도전 기록에 추가, 홈 화면에서 도전별로 확인
 - 입력 오류는 gr.Warning 팝업 알림으로 안내
 - 하루 진행 시 판매 결과를 시간대별로 나눠 차례로 표시 (yield 사용)
 """
@@ -14,9 +15,10 @@ import time
 import gradio as gr
 
 # 화면 번호
-ALLOCATION_SCREEN = 0  # 초기 재고 배분
-DAILY_SCREEN = 1       # 일별 운영
-RESULT_SCREEN = 2      # 최종 결과
+HOME_SCREEN = 0        # 홈 (도전 기록)
+ALLOCATION_SCREEN = 1  # 초기 재고 배분
+DAILY_SCREEN = 2       # 일별 운영
+RESULT_SCREEN = 3      # 최종 결과
 
 # 표 열 이름
 STOCK_HEADERS = ["Photo", "Product ID", "Product", "Stock"]
@@ -26,6 +28,7 @@ STOCK_DATATYPES = ["html", "str", "str", "number"]  # 사진 열은 HTML <img>�
 THUMBNAIL_HEIGHT = 40
 DAY_RESULT_HEADERS = ["Product ID", "Product", "Display Rank", "Demand", "Sold", "Lost Sales", "Revenue", "Remaining"]
 FINAL_HEADERS = ["Product ID", "Product", "Total Sold", "Lost to Sold-Out", "Remaining (Before Return)"]
+HISTORY_HEADERS = ["Challenge", "Total Revenue", "Total Sold", "Lost to Sold-Out"]
 
 # 하루 판매 연출: 시간대 시작 시각(11시~19시)과 시간대별 수요 비율(%, 합 100)
 # 점심(12~14시)과 저녁(17~19시)에 손님이 몰리는 고정 패턴
@@ -36,6 +39,9 @@ ANIMATION_STEP_SECONDS = 0.6
 
 # 배분 수량 빠른 추가 버튼 값 (누를 때마다 누적, 창고 재고보다 큰 값은 버튼 생략)
 QUICK_ALLOCATION_VALUES = [50, 100]
+
+# 홈 화면: 도전 기록이 없을 때 안내 문구
+NO_HISTORY_TEXT = "No challenges yet. Press **New Challenge** to start."
 
 
 def _formatWon(amount):
@@ -64,10 +70,10 @@ def _addQuickAllocation(current, quantity, stock):
 
 
 def _screenUpdates(screen):
-    """화면 번호에 해당하는 화면 영역만 표시하는 3개 화면의 표시 여부 반환"""
+    """화면 번호에 해당하는 화면 영역만 표시하는 4개 화면의 표시 여부 반환"""
     return tuple(
         gr.Column(visible=(screen == number))
-        for number in (ALLOCATION_SCREEN, DAILY_SCREEN, RESULT_SCREEN)
+        for number in (HOME_SCREEN, ALLOCATION_SCREEN, DAILY_SCREEN, RESULT_SCREEN)
     )
 
 
@@ -278,6 +284,58 @@ def _finalResultRows(simulation, final_results):
     ]
 
 
+def _challengeName(number):
+    """도전 이름 반환 (예: 1 → "Challenge 1")"""
+    return f"Challenge {number}"
+
+
+def _historyRows(history):
+    """도전 기록 목록 표 데이터 반환 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
+
+    - 행 순서: 도전 순서
+    """
+    return [
+        [
+            _challengeName(number),
+            _formatWon(final_results["total_revenue"]),
+            sum(final_results["sold"].values()),
+            sum(final_results["lost"].values()),
+        ]
+        for number, final_results in enumerate(history, start=1)
+    ]
+
+
+def _historyDetailUpdates(simulation, history, number):
+    """선택한 도전의 상세 결과 화면 값 반환 (최종 결과 화면과 같은 형식)
+
+    - number: 도전 번호 (1부터), None이면 상세 비움
+    - 반환 순서: 총매출, 상품별 결과 표
+    """
+    if number is None:
+        return "", []
+    final_results = history[number - 1]
+    return _finalResultText(final_results), _finalResultRows(simulation, final_results)
+
+
+def _homeUpdates(simulation, history):
+    """홈 화면 값 반환
+
+    - 기록 없음: 시작 안내, 빈 목록 표, 도전 선택란 비활성, 상세 비움
+    - 기록 있음: 완료한 도전 수, 목록 표, 도전 선택란 (가장 최근 도전 선택), 가장 최근 도전의 상세 결과
+    - 반환 순서: 안내 문구, 목록 표, 도전 선택란, 총매출, 상품별 결과 표
+    """
+    if not history:
+        return (NO_HISTORY_TEXT, [], gr.Dropdown(choices=[], value=None, interactive=False), "", [])
+    latest = len(history)
+    choices = [(_challengeName(number), number) for number in range(1, latest + 1)]
+    return (
+        f"Completed challenges: {latest}",
+        _historyRows(history),
+        gr.Dropdown(choices=choices, value=latest, interactive=True),
+        *_historyDetailUpdates(simulation, history, latest),
+    )
+
+
 class ApplicationGUI:
     def __init__(self, simulation, temperature_band_labels):
         # main.py에서 생성한 Simulation 객체. launch()에서 gr.State의 초기값으로 사용하며,
@@ -285,14 +343,22 @@ class ApplicationGUI:
         self._simulation = simulation
         # main.py에서 전달한 기온 구간별 체감 라벨 (화면 표시용)
         self._temperature_band_labels = temperature_band_labels
-        # 현재 표시할 화면 번호 (0: 초기 재고 배분, 1: 일별 운영, 2: 최종 결과).
+        # 현재 표시할 화면 번호 (0: 홈, 1: 초기 재고 배분, 2: 일별 운영, 3: 최종 결과).
         # launch()에서 gr.State의 초기값으로 사용하며, 화면 영역의 표시 여부 결정
-        self._current_screen = ALLOCATION_SCREEN
+        self._current_screen = HOME_SCREEN
 
         # 화면 메서드에서 만든 Gradio 컴포넌트 (launch()에서 이벤트 연결에 사용)
         self._simulation_state = None   # 세션별 Simulation 객체 gr.State
         self._screen_state = None       # 세션별 화면 번호 gr.State
         self._view_day_state = None     # 세션별 Day별 결과 보기에서 보고 있는 영업일 gr.State (0: 없음)
+        self._history_state = None      # 세션별 도전 기록 gr.State (도전 순서대로 getFinalResults() 결과 목록)
+        self._home_screen = None        # 홈 화면 영역
+        self._home_text = None          # 완료한 도전 수 또는 시작 안내
+        self._new_challenge_button = None
+        self._history_table = None      # 도전 기록 목록 표
+        self._history_dropdown = None   # 상세 결과를 볼 도전 선택란
+        self._history_result_text = None  # 선택한 도전의 7일간 총매출
+        self._history_result_table = None # 선택한 도전의 상품별 결과 표
         self._allocation_screen = None  # 초기 재고 배분 화면 영역
         self._allocation_inputs = []    # 상품별 배분 수량 입력란 6개 (상품 순서)
         self._quick_buttons = []        # 빠른 추가 버튼 (버튼, 대상 입력란, 수량, 창고 재고) 목록
@@ -308,7 +374,31 @@ class ApplicationGUI:
         self._final_result_text = None  # 7일간 총매출
         self._final_result_table = None # 상품별 최종 결과 표
         self._final_viewer = ()         # 최종 결과 화면의 Day별 결과 보기 (요약, 표, 이전 버튼, 다음 버튼)
-        self._restart_button = None
+        self._home_button = None
+
+    def showHomeScreen(self):
+        """홈 화면 구성
+
+        - 완료한 도전 수 (기록 없으면 시작 안내)
+        - 새 도전 버튼
+        - 도전 기록 목록 표 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
+        - 도전 선택란 (gr.Dropdown): 선택한 도전의 총매출과 상품별 결과 표 표시 (최종 결과 화면과 같은 형식)
+        """
+        with gr.Column(visible=(self._current_screen == HOME_SCREEN)) as screen:
+            gr.Markdown("## Home · My Challenges")
+            self._home_text = gr.Markdown(NO_HISTORY_TEXT)
+            self._new_challenge_button = gr.Button("New Challenge", variant="primary")
+            self._history_table = gr.Dataframe(
+                headers=HISTORY_HEADERS, label="Challenge History", interactive=False
+            )
+            self._history_dropdown = gr.Dropdown(
+                choices=[], value=None, label="Challenge Details", interactive=False
+            )
+            self._history_result_text = gr.Markdown()
+            self._history_result_table = gr.Dataframe(
+                headers=FINAL_HEADERS, label="Results by Product", interactive=False
+            )
+        self._home_screen = screen
 
     def showAllocationScreen(self):
         """초기 재고 배분 화면 구성
@@ -389,7 +479,7 @@ class ApplicationGUI:
         - 7일간 총매출
         - 상품별 누적 판매량, 품절로 놓친 판매량, 창고 반환 전 잔여 재고 표
         - Day별 결과 보기 (showDayViewer)
-        - 다시 시작 버튼
+        - 홈 버튼
         """
         with gr.Column(visible=(self._current_screen == RESULT_SCREEN)) as screen:
             gr.Markdown("## Final Results")
@@ -398,7 +488,7 @@ class ApplicationGUI:
                 headers=FINAL_HEADERS, label="Results by Product", interactive=False
             )
             self._final_viewer = self.showDayViewer()
-            self._restart_button = gr.Button("Restart", variant="primary")
+            self._home_button = gr.Button("Home", variant="primary")
         self._result_screen = screen
 
     def showDayViewer(self):
@@ -464,7 +554,7 @@ class ApplicationGUI:
             *_rankDropdownUpdates(simulation),
         )
 
-    def handleNextDay(self, simulation, rank1, rank2, rank3):
+    def handleNextDay(self, simulation, history, rank1, rank2, rank3):
         """하루 진행 버튼 클릭 이벤트 처리
 
         - 1·2·3순위 상품 ID로 simulateDay(order) 호출
@@ -474,18 +564,19 @@ class ApplicationGUI:
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
         - 1·2·3순위 상품 선택란: 다음 일차로 넘어갈 때 선택 해제, 재고 있는 상품만 선택지로 갱신,
           필요 없는 순위 비활성화 (연출 중·잘못된 진열 선택·운영 종료 시 유지)
-        - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
+        - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신,
+          도전 기록에 최종 결과 추가 (운영 종료 시에만 갱신)
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
           일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개,
-          하루 진행 버튼, 진열 선택 3개
+          하루 진행 버튼, 진열 선택 3개, 도전 기록
         """
         try:
             result = simulation.simulateDay([rank1, rank2, rank3])
         except ValueError as error:
             gr.Warning(str(error))
             yield (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
-                   *([gr.skip()] * 16))
+                   *([gr.skip()] * 17))
             return
 
         view_day = result["day"]
@@ -504,7 +595,7 @@ class ApplicationGUI:
                 gr.Button(interactive=False),
                 *([gr.skip()] * 6),
                 gr.Button(interactive=False),
-                *([gr.skip()] * 3),
+                *([gr.skip()] * 4),
             )
             time.sleep(ANIMATION_STEP_SECONDS)
 
@@ -521,6 +612,7 @@ class ApplicationGUI:
                 *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
                 gr.Button(interactive=True),
                 *([gr.skip()] * 3),
+                [*history, final_results],
             )
             return
 
@@ -535,6 +627,7 @@ class ApplicationGUI:
             *([gr.skip()] * 6),
             gr.Button(interactive=True),
             *_rankDropdownUpdates(simulation),
+            gr.skip(),
         )
 
     def handlePreviousResult(self, simulation, view_day):
@@ -555,8 +648,24 @@ class ApplicationGUI:
         day = min(view_day + 1, len(simulation.getDailyResults()))
         return (day, *_dayViewUpdates(simulation, day, self._temperature_band_labels))
 
-    def handleRestart(self, simulation):
-        """다시 시작 버튼 클릭 이벤트 처리
+    def handleHome(self, simulation, history):
+        """홈 버튼 클릭 이벤트 처리 (최종 결과 화면)
+
+        - 홈 화면 표시, 도전 기록 목록 표·도전 선택란·상세 결과 갱신 (가장 최근 도전 선택)
+        - 반환 순서: 화면 번호, 화면 4개, 안내 문구, 목록 표, 도전 선택란, 총매출, 상품별 결과 표
+        """
+        return (HOME_SCREEN, *_screenUpdates(HOME_SCREEN), *_homeUpdates(simulation, history))
+
+    def handleHistorySelect(self, simulation, history, number):
+        """도전 선택란 선택 이벤트 처리 (홈 화면)
+
+        - 선택한 도전의 총매출과 상품별 결과 표 표시
+        - 반환 순서: 총매출, 상품별 결과 표
+        """
+        return _historyDetailUpdates(simulation, history, number)
+
+    def handleNewChallenge(self, simulation):
+        """새 도전 버튼 클릭 이벤트 처리 (홈 화면)
 
         - restart() 호출 후 초기 재고 배분 화면 표시
         - 배분 수량 0, 배분 합계·남은 수량 초기화, 진열 선택 해제, 일별·최종 결과 표시 비움
@@ -584,7 +693,7 @@ class ApplicationGUI:
         )
 
     def launch(self):
-        """gr.Blocks 안에 3개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
+        """gr.Blocks 안에 4개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
 
         - 현재 재고 표의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
         """
@@ -594,15 +703,19 @@ class ApplicationGUI:
             self._simulation_state = gr.State(self._simulation)
             self._screen_state = gr.State(self._current_screen)
             self._view_day_state = gr.State(0)  # 0: 진행한 영업일 없음
+            self._history_state = gr.State([])  # 도전 기록 (빈 목록에서 시작)
 
+            self.showHomeScreen()
             self.showAllocationScreen()
             self.showDailyScreen()
             self.showResultScreen()
 
-            screens = [self._allocation_screen, self._daily_screen, self._result_screen]
+            screens = [self._home_screen, self._allocation_screen, self._daily_screen, self._result_screen]
             states = [self._simulation_state, self._screen_state, self._view_day_state]
             daily_outputs = [self._day_info, self._stock_table, *self._daily_viewer]
             final_outputs = [self._final_result_text, self._final_result_table, *self._final_viewer]
+            home_outputs = [self._home_text, self._history_table, self._history_dropdown,
+                            self._history_result_text, self._history_result_table]
 
             for allocation_input in self._allocation_inputs:
                 allocation_input.change(
@@ -626,9 +739,9 @@ class ApplicationGUI:
             )
             self._next_day_button.click(
                 self.handleNextDay,
-                inputs=[self._simulation_state, *self._rank_dropdowns],
+                inputs=[self._simulation_state, self._history_state, *self._rank_dropdowns],
                 outputs=[*states, *screens, *daily_outputs, *final_outputs, self._next_day_button,
-                         *self._rank_dropdowns],
+                         *self._rank_dropdowns, self._history_state],
                 show_progress="hidden",  # 연출 중 로딩 표시가 표를 가리지 않도록 숨김
             )
             for viewer in (self._daily_viewer, self._final_viewer):
@@ -645,8 +758,20 @@ class ApplicationGUI:
                     outputs=[self._view_day_state, *viewer],
                     show_progress="hidden",
                 )
-            self._restart_button.click(
-                self.handleRestart,
+            self._home_button.click(
+                self.handleHome,
+                inputs=[self._simulation_state, self._history_state],
+                outputs=[self._screen_state, *screens, *home_outputs],
+            )
+            # 사용자가 직접 고를 때만 처리 (홈 버튼이 선택값을 바꿀 때는 handleHome이 상세까지 갱신)
+            self._history_dropdown.input(
+                self.handleHistorySelect,
+                inputs=[self._simulation_state, self._history_state, self._history_dropdown],
+                outputs=[self._history_result_text, self._history_result_table],
+                show_progress="hidden",
+            )
+            self._new_challenge_button.click(
+                self.handleNewChallenge,
                 inputs=[self._simulation_state],
                 outputs=[*states, *screens, *self._allocation_inputs, self._allocation_summary,
                          *self._rank_dropdowns,
