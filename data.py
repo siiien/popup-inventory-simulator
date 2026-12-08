@@ -38,6 +38,15 @@ UMBRELLA_WEATHER_FACTORS = {
 # 구간 중 10월 말에 해당하는 다섯 구간을 사용한다.
 TEMPERATURE_BANDS = ["20~22°C", "17~19°C", "12~16°C", "9~11°C", "5~8°C"]
 
+# 기온 구간별 체감 라벨 (화면 표시용, 수요 계산에는 미사용)
+TEMPERATURE_BAND_LABELS = {
+    "20~22°C": "Warm",
+    "17~19°C": "Mild",
+    "12~16°C": "Cool",
+    "9~11°C": "Chilly",
+    "5~8°C": "Cold",
+}
+
 
 def _temperature_factors(*values):
     """TEMPERATURE_BANDS 순서대로 받은 가중치 문자열을 구간별 Decimal 딕셔너리로 만든다."""
