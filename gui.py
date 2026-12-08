@@ -62,6 +62,7 @@ TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
 # - 힌트 버튼 줄은 좌측 정렬, Day별 결과 보기의 이전 날·다음 날 버튼 줄은 가운데 정렬
 # - 홈 화면 도전 상세의 선택란 줄은 좌측 정렬
 # - 홈 화면 도전 상세 패널: 기본 패널보다 한 단계 진한 연회색 (다크 모드는 기본 패널색 유지)
+# - 홈 화면 도전 상세의 총매출 칸: 내용이 비어 있으면(기록 없음) 숨겨 선택란과 결과 표 사이 간격 축소
 # - 힌트 버튼: 다른 버튼과 구분되도록 연노랑 표시 (다크 모드에서는 어두운 황토 배경)
 HINT_POPUP_CSS = """
 .hint-row { justify-content: flex-start; }
@@ -69,6 +70,7 @@ HINT_POPUP_CSS = """
 .history-detail-row { justify-content: flex-start; }
 .history-detail-panel { background: #f3f4f6; }
 .dark .history-detail-panel { background: var(--panel-background-fill); }
+.history-total-text:has(span.md:empty) { display: none; }
 .hint-row button.hint-button {
     background: #fef3c7;
     border-color: #fcd34d;
@@ -519,7 +521,7 @@ class ApplicationGUI:
                         choices=[], value=None, label="Challenge Details", interactive=False,
                         scale=0, min_width=240
                     )
-                self._history_result_text = gr.Markdown()
+                self._history_result_text = gr.Markdown(elem_classes=["history-total-text"])
                 self._history_result_table = gr.Dataframe(
                     headers=FINAL_HEADERS, label="Results by Product", interactive=False
                 )
