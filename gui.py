@@ -59,8 +59,23 @@ TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
 # 힌트 팝업 CSS (launch()에서 적용)
 # - 바깥 영역: 화면 전체를 어둡게 덮는 배경, 가운데 정렬
 # - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
+# - 힌트 버튼 줄은 좌측 정렬, Day별 결과 보기의 이전 날·다음 날 버튼 줄은 가운데 정렬
+# - 힌트 버튼: 다른 버튼과 구분되도록 연노랑 표시 (다크 모드에서는 어두운 황토 배경)
 HINT_POPUP_CSS = """
-.hint-row { justify-content: flex-end; }
+.hint-row { justify-content: flex-start; }
+.day-nav-row { justify-content: center; }
+.hint-row button.hint-button {
+    background: #fef3c7;
+    border-color: #fcd34d;
+    color: #78350f;
+}
+.hint-row button.hint-button:hover { background: #fde68a; }
+.dark .hint-row button.hint-button {
+    background: #78350f;
+    border-color: #b45309;
+    color: #fef3c7;
+}
+.dark .hint-row button.hint-button:hover { background: #92400e; }
 .hint-popup {
     position: fixed !important;
     inset: 0;
@@ -552,7 +567,7 @@ class ApplicationGUI:
         """일별 운영 화면 구성
 
         - 당일 일차·요일·날씨·기온, 상품별 현재 재고 표
-        - 힌트 버튼: 순위 선택란 위 우측 배치, 기온별 옷차림 이미지 팝업 표시 (팝업은 닫기 버튼으로만 닫힘, 판매 연출 중 버튼 잠금)
+        - 힌트 버튼: 순위 선택란 위 좌측 배치, 연노랑 표시, 기온별 옷차림 이미지 팝업 표시 (팝업은 닫기 버튼으로만 닫힘, 판매 연출 중 버튼 잠금)
         - 1·2·3순위 상품 선택란 3개 (gr.Dropdown): "ID · 상품명" 표시, 상품 ID 전달
           (선택지·활성 여부는 시작·다음 일차 진행 시 _rankDropdownUpdates로 갱신)
         - 하루 진행 버튼
@@ -570,7 +585,7 @@ class ApplicationGUI:
                 headers=STOCK_HEADERS, datatype=STOCK_DATATYPES, label="Current Stock", interactive=False
             )
             with gr.Row(elem_classes=["hint-row"]):
-                self._hint_button = gr.Button("Hint", size="sm", scale=0, min_width=80)
+                self._hint_button = gr.Button("Hint", size="sm", scale=0, min_width=80, elem_classes=["hint-button"])
             with gr.Column(visible=False, elem_classes=["hint-popup"]) as popup:
                 with gr.Column(elem_classes=["hint-popup-box"]):
                     gr.Markdown("### Dress by Temperature")
@@ -611,14 +626,14 @@ class ApplicationGUI:
         """Day별 결과 보기 영역 구성 (일별 운영·최종 결과 화면 공용)
 
         - 해당 영업일의 결과 요약과 상품별 결과 표
-        - 이전 날·다음 날 버튼 (결과 표 아래 배치, 처음에는 비활성)
+        - 이전 날·다음 날 버튼 (결과 표 아래 가운데 배치, 글자에 맞춘 너비, 처음에는 비활성)
         - 반환값: (결과 요약, 결과 표, 이전 버튼, 다음 버튼)
         """
         text = gr.Markdown()
         table = gr.Dataframe(headers=DAY_RESULT_HEADERS, label="Daily Results", interactive=False)
-        with gr.Row():
-            previous_button = gr.Button("◀ Previous Day", interactive=False)
-            next_button = gr.Button("Next Day ▶", interactive=False)
+        with gr.Row(elem_classes=["day-nav-row"]):
+            previous_button = gr.Button("◀ Previous Day", interactive=False, scale=0, min_width=160)
+            next_button = gr.Button("Next Day ▶", interactive=False, scale=0, min_width=160)
         return text, table, previous_button, next_button
 
     def handleAllocationChange(self, simulation, *allocation_values):
