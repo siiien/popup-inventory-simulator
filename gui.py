@@ -61,11 +61,14 @@ TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
 # - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
 # - 힌트 버튼 줄은 좌측 정렬, Day별 결과 보기의 이전 날·다음 날 버튼 줄은 가운데 정렬
 # - 홈 화면 도전 상세의 선택란 줄은 좌측 정렬
+# - 홈 화면 도전 상세 패널: 기본 패널보다 한 단계 진한 연회색 (다크 모드는 기본 패널색 유지)
 # - 힌트 버튼: 다른 버튼과 구분되도록 연노랑 표시 (다크 모드에서는 어두운 황토 배경)
 HINT_POPUP_CSS = """
 .hint-row { justify-content: flex-start; }
 .day-nav-row { justify-content: center; }
 .history-detail-row { justify-content: flex-start; }
+.history-detail-panel { background: #f3f4f6; }
+.dark .history-detail-panel { background: var(--panel-background-fill); }
 .hint-row button.hint-button {
     background: #fef3c7;
     border-color: #fcd34d;
@@ -497,7 +500,7 @@ class ApplicationGUI:
         - 이어하기 버튼 (진행 중인 도전이 있을 때만 표시), 새 도전 버튼
         - 도전 기록 목록 표 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
         - 도전 선택란 (gr.Dropdown): 선택한 도전의 총매출과 상품별 결과 표 표시 (최종 결과 화면과 같은 형식)
-          (선택란·총매출·결과 표를 패널 하나로 묶어 표시, 좌측 작은 선택란 아래 총매출)
+          (선택란·총매출·결과 표를 연회색 패널 하나로 묶어 표시, 좌측 작은 선택란 아래 총매출)
         """
         with gr.Column(visible=(self._current_screen == HOME_SCREEN)) as screen:
             gr.Markdown("## Home · My Challenges")
@@ -510,7 +513,7 @@ class ApplicationGUI:
             self._history_table = gr.Dataframe(
                 headers=HISTORY_HEADERS, label="Challenge History", interactive=False
             )
-            with gr.Column(variant="panel"):
+            with gr.Column(variant="panel", elem_classes=["history-detail-panel"]):
                 with gr.Row(elem_classes=["history-detail-row"]):
                     self._history_dropdown = gr.Dropdown(
                         choices=[], value=None, label="Challenge Details", interactive=False,
