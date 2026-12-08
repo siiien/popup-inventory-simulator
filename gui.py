@@ -102,6 +102,25 @@ def _stockRows(simulation):
     ]
 
 
+def _rankDropdownUpdates(simulation):
+    """1·2·3순위 상품 선택란 갱신값 3개 반환
+
+    - 선택지: 재고 있는 상품만 ("ID · 상품명" 표시, 상품 ID 전달)
+    - 선택 해제 (value=None)
+    - 재고 있는 상품 수만큼 앞 순위부터 활성화, 나머지 순위 비활성화
+    """
+    in_stock_ids = simulation.getInStockProductIds()
+    choices = [
+        (f"{product.getProductId()} · {product.getName()}", product.getProductId())
+        for product in simulation.getProducts()
+        if product.getProductId() in in_stock_ids
+    ]
+    return [
+        gr.Dropdown(choices=choices, value=None, interactive=(index < len(in_stock_ids)))
+        for index in range(3)
+    ]
+
+
 def _dayResultText(results, day, temperature_band_labels):
     """해당 영업일의 요일·날씨·기온, 당일 매출, 그날까지의 누적 매출 문구 반환
 
@@ -341,6 +360,7 @@ class ApplicationGUI:
 
         - 당일 일차·요일·날씨·기온, 상품별 현재 재고 표
         - 1·2·3순위 상품 선택란 3개 (gr.Dropdown): "ID · 상품명" 표시, 상품 ID 전달
+          (선택지·활성 여부는 시작·다음 일차 진행 시 _rankDropdownUpdates로 갱신)
         - 하루 진행 버튼
         - Day별 결과 보기 (showDayViewer)
         """
@@ -418,10 +438,11 @@ class ApplicationGUI:
         """시작 버튼 클릭 이벤트 처리
 
         - 배분 수량을 {상품 ID: 수량}으로 묶어 start(allocation) 호출
-        - 성공: 갱신된 객체, 일별 운영 화면 번호, 화면 표시 여부, 1일차 정보·재고 표, 빈 Day별 결과 반환
+        - 성공: 갱신된 객체, 일별 운영 화면 번호, 화면 표시 여부, 1일차 정보·재고 표, 빈 Day별 결과,
+          진열 선택란 갱신값 (재고 있는 상품만 선택지, 필요 없는 순위 비활성화) 반환
         - 입력 오류: gr.Warning 안내 후 기존 상태 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
-          Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼)
+          Day별 결과 보기 4개 (요약, 표, 이전 버튼, 다음 버튼), 진열 선택 3개
         """
         product_ids = [product.getProductId() for product in simulation.getProducts()]
         allocation = dict(zip(product_ids, allocation_values))
@@ -430,7 +451,7 @@ class ApplicationGUI:
         except ValueError as error:
             gr.Warning(str(error))
             return (simulation, ALLOCATION_SCREEN, gr.skip(), *_screenUpdates(ALLOCATION_SCREEN),
-                    *([gr.skip()] * 6))
+                    *([gr.skip()] * 9))
 
         return (
             simulation,
@@ -440,6 +461,7 @@ class ApplicationGUI:
             _dayInfoText(simulation, self._temperature_band_labels),
             _stockRows(simulation),
             *_dayViewUpdates(simulation, 0, self._temperature_band_labels),
+            *_rankDropdownUpdates(simulation),
         )
 
     def handleNextDay(self, simulation, rank1, rank2, rank3):
@@ -450,7 +472,8 @@ class ApplicationGUI:
           (연출 중 하루 진행·이전·다음 버튼 잠금, 연출 후 해제, 표 행 순서는 그날 최종 수요 순으로 고정)
         - Day별 결과 보기는 방금 진행한 영업일로 이동
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
-        - 1·2·3순위 상품 선택란: 다음 일차로 넘어갈 때 초기화 (연출 중·잘못된 진열 선택·운영 종료 시 유지)
+        - 1·2·3순위 상품 선택란: 다음 일차로 넘어갈 때 선택 해제, 재고 있는 상품만 선택지로 갱신,
+          필요 없는 순위 비활성화 (연출 중·잘못된 진열 선택·운영 종료 시 유지)
         - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
@@ -511,7 +534,7 @@ class ApplicationGUI:
             *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
             *([gr.skip()] * 6),
             gr.Button(interactive=True),
-            None, None, None,
+            *_rankDropdownUpdates(simulation),
         )
 
     def handlePreviousResult(self, simulation, view_day):
@@ -599,7 +622,7 @@ class ApplicationGUI:
             self._start_button.click(
                 self.handleStart,
                 inputs=[self._simulation_state, *self._allocation_inputs],
-                outputs=[*states, *screens, *daily_outputs],
+                outputs=[*states, *screens, *daily_outputs, *self._rank_dropdowns],
             )
             self._next_day_button.click(
                 self.handleNextDay,
