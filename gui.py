@@ -495,6 +495,7 @@ class ApplicationGUI:
         - 이어하기 버튼 (진행 중인 도전이 있을 때만 표시), 새 도전 버튼
         - 도전 기록 목록 표 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
         - 도전 선택란 (gr.Dropdown): 선택한 도전의 총매출과 상품별 결과 표 표시 (최종 결과 화면과 같은 형식)
+          (선택란·총매출·결과 표를 패널 하나로 묶어 표시)
         """
         with gr.Column(visible=(self._current_screen == HOME_SCREEN)) as screen:
             gr.Markdown("## Home · My Challenges")
@@ -507,13 +508,14 @@ class ApplicationGUI:
             self._history_table = gr.Dataframe(
                 headers=HISTORY_HEADERS, label="Challenge History", interactive=False
             )
-            self._history_dropdown = gr.Dropdown(
-                choices=[], value=None, label="Challenge Details", interactive=False
-            )
-            self._history_result_text = gr.Markdown()
-            self._history_result_table = gr.Dataframe(
-                headers=FINAL_HEADERS, label="Results by Product", interactive=False
-            )
+            with gr.Column(variant="panel"):
+                self._history_dropdown = gr.Dropdown(
+                    choices=[], value=None, label="Challenge Details", interactive=False
+                )
+                self._history_result_text = gr.Markdown()
+                self._history_result_table = gr.Dataframe(
+                    headers=FINAL_HEADERS, label="Results by Product", interactive=False
+                )
         self._home_screen = screen
 
     def showAllocationScreen(self):
