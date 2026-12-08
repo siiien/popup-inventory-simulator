@@ -194,37 +194,6 @@ py -3.12 -m venv .venv
 
 If product images are missing, check the `images/` directory on the repository's `develop` branch. The required files are `P01.png` through `P06.png` and `temperature_guide.png`. Run the application from the project root because it uses relative image paths.
 
-## Optional Deployment on Render
-
-To host your own instance, select **New → Web Service** in Render and connect the GitHub repository.
-
-| Setting | Value |
-|---|---|
-| Language / Runtime | Python 3 |
-| Branch | develop |
-| Root Directory | Leave blank |
-| Build Command | `pip install -r requirements.txt` |
-| Instance Type | Free |
-
-Start Command:
-
-```sh
-GRADIO_SERVER_NAME=0.0.0.0 GRADIO_SERVER_PORT=$PORT python main.py
-```
-
-The `.python-version` file on `develop` selects Python `3.12`. Make sure the image assets are also committed to Git. Select **Deploy Web Service**, then open the public URL shown on the service page. With GitHub integration and automatic deployment enabled, pushes to the linked branch trigger a new deployment.
-
-References: [Render Web Services](https://render.com/docs/web-services), [Free instance limits](https://render.com/docs/free), [Setting the Python version](https://render.com/docs/python-version).
-
-## State and Limitations
-
-- Progress and challenge history are held in server memory for the current session. They are not retained after a page refresh, tab closure, server restart, or redeployment. `Home` and `Continue` work within the same session.
-- Challenge records are for comparison within the current session. The application does not provide accounts, a shared leaderboard, or database persistence.
-- Product names and prices use the values defined in the code. Base demand, initial stock, and demand factors are fictional simulation settings, not a model of real sales.
-- The objective is **total revenue**. Costs such as purchase prices and rent, and therefore profit, are not calculated.
-- Weather and temperature follow the fixed schedule. There is no live weather API or real-time inventory integration.
-- On narrow screens, scroll tables horizontally to view columns on the right.
-
 ## Example Used in the Screenshots
 
 The desktop screenshots were captured on December 9, 2026, using the choices below for a complete seven-day session. Running the same inputs through the calculation code on `main` produced matching results. This example demonstrates the application; it is not a claim of the highest possible revenue.
