@@ -450,18 +450,19 @@ class ApplicationGUI:
           (연출 중 하루 진행·이전·다음 버튼 잠금, 연출 후 해제, 표 행 순서는 그날 최종 수요 순으로 고정)
         - Day별 결과 보기는 방금 진행한 영업일로 이동
         - 운영 중: 일별 운영 화면 유지, 다음 일차 정보·재고 표·일별 운영 화면의 Day별 결과 갱신
+        - 1·2·3순위 상품 선택란: 다음 일차로 넘어갈 때 초기화 (연출 중·잘못된 진열 선택·운영 종료 시 유지)
         - 운영 종료: 최종 결과 화면 표시, 총매출·상품별 최종 결과 표·최종 결과 화면의 Day별 결과 갱신
         - 잘못된 진열 선택: gr.Warning 안내 후 일차 유지 (화면 값 갱신 생략)
         - 반환 순서: simulation, 화면 번호, 보고 있는 영업일, 화면 3개, 당일 정보, 재고 표,
           일별 운영 화면의 Day별 결과 보기 4개, 총매출, 최종 결과 표, 최종 결과 화면의 Day별 결과 보기 4개,
-          하루 진행 버튼
+          하루 진행 버튼, 진열 선택 3개
         """
         try:
             result = simulation.simulateDay([rank1, rank2, rank3])
         except ValueError as error:
             gr.Warning(str(error))
             yield (simulation, DAILY_SCREEN, gr.skip(), *_screenUpdates(DAILY_SCREEN),
-                   *([gr.skip()] * 13))
+                   *([gr.skip()] * 16))
             return
 
         view_day = result["day"]
@@ -480,6 +481,7 @@ class ApplicationGUI:
                 gr.Button(interactive=False),
                 *([gr.skip()] * 6),
                 gr.Button(interactive=False),
+                *([gr.skip()] * 3),
             )
             time.sleep(ANIMATION_STEP_SECONDS)
 
@@ -495,6 +497,7 @@ class ApplicationGUI:
                 _finalResultRows(simulation, final_results),
                 *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
                 gr.Button(interactive=True),
+                *([gr.skip()] * 3),
             )
             return
 
@@ -508,6 +511,7 @@ class ApplicationGUI:
             *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
             *([gr.skip()] * 6),
             gr.Button(interactive=True),
+            None, None, None,
         )
 
     def handlePreviousResult(self, simulation, view_day):
@@ -600,7 +604,8 @@ class ApplicationGUI:
             self._next_day_button.click(
                 self.handleNextDay,
                 inputs=[self._simulation_state, *self._rank_dropdowns],
-                outputs=[*states, *screens, *daily_outputs, *final_outputs, self._next_day_button],
+                outputs=[*states, *screens, *daily_outputs, *final_outputs, self._next_day_button,
+                         *self._rank_dropdowns],
                 show_progress="hidden",  # 연출 중 로딩 표시가 표를 가리지 않도록 숨김
             )
             for viewer in (self._daily_viewer, self._final_viewer):
