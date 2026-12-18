@@ -72,6 +72,9 @@ HINT_POPUP_CSS = """
 .history-total-text table :is(th, td) { border-color: var(--block-border-color); text-align: right; }
 .history-total-text table :is(th, td):first-child { text-align: left; }
 .history-total-text th { background: var(--background-fill-secondary); }
+.history-delete-row { justify-content: flex-start; }
+.history-delete-row button { color: #982533; }
+.dark .history-delete-row button { color: #ffb4bc; }
 .history-detail-panel { background: #f3f4f6; }
 .dark .history-detail-panel { background: var(--panel-background-fill); }
 .history-total-text:has(span.md:empty) { display: none; }
@@ -146,6 +149,27 @@ NEW_CHALLENGE_CONFIRM_JS = f"""
     const ok = !inProgress || window.confirm("Start a new challenge? Your challenge in progress will be discarded.");
     return [simulation, ok];
 }}
+"""
+
+
+# 기록 삭제는 새 도전 시작과 마찬가지로 브라우저에서 먼저 확인한다.
+DELETE_SELECTED_JS = """
+(simulation, history, progress, number) => {
+    const ok = number != null && window.confirm(
+        "Delete Challenge " + number + " and all 7 daily results? This cannot be undone."
+    );
+    return [simulation, history, progress, number, ok];
+}
+"""
+
+DELETE_ALL_JS = """
+(simulation, history, progress) => {
+    const ok = window.confirm(
+        "Delete all completed challenges (" + history.length + ") from this browser? " +
+        "Your current challenge will be kept. This cannot be undone."
+    );
+    return [simulation, history, progress, ok];
+}
 """
 
 
@@ -397,7 +421,17 @@ def _challengeName(number):
     return f"Challenge {number}"
 
 
-def _historyRows(history):
+def _numberedHistory(history):
+    """삭제 후에도 도전 번호 유지. 번호 없이 저장된 기존 기록은 원래 목록 순서를 사용한다."""
+    return {record.get("number", index): record for index, record in enumerate(history, start=1)}
+
+
+def _nextChallengeNumber(history):
+    """남아 있는 가장 최근 도전의 다음 번호 반환"""
+    return history[-1].get("number", len(history)) + 1 if history else 1
+
+
+def _historyRows(records):
     """도전 기록 목록 표 데이터 반환 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
 
     - 행 순서: 도전 순서
@@ -409,7 +443,7 @@ def _historyRows(history):
             sum(final_results["sold"].values()),
             sum(final_results["lost"].values()),
         ]
-        for number, final_results in enumerate(history, start=1)
+        for number, final_results in records.items()
     ]
 
 
@@ -455,14 +489,14 @@ def _comparisonText(challenges, day):
     return "\n".join(lines)
 
 
-def _historyDetailUpdates(simulation, history, number, day, compare, temperature_band_labels):
+def _historyDetailUpdates(simulation, records, number, day, compare, temperature_band_labels):
     """도전·기간 선택에 따라 요약, 상품별 표, 그래프 갱신. 비교 시 상품별로 행을 묶어 표시."""
-    if not number or day is None:
+    if number not in records or day is None:
         return "", [], ""
-    challenge = history[number - 1]
+    challenge = records[number]
     challenges = [(number, challenge)]
-    if compare and compare != number:
-        challenges.append((compare, history[compare - 1]))
+    if compare in records and compare != number:
+        challenges.append((compare, records[compare]))
 
     headers = DAY_RESULT_HEADERS if day else FINAL_HEADERS
     rows = []
@@ -487,19 +521,19 @@ def _historyDetailUpdates(simulation, history, number, day, compare, temperature
     return text, {"headers": headers, "data": rows}, _revenueChart(challenges, day)
 
 
-def _compareDropdown(history, number, compare=0):
+def _compareDropdown(records, number, compare=0):
     """기준 도전은 비교 대상에서 제외한다."""
     choices = [("No comparison", 0)] + [
-        (_challengeName(n), n) for n in range(1, len(history) + 1) if n != number
+        (_challengeName(n), n) for n in records if n != number
     ]
-    return gr.Dropdown(choices=choices, value=compare if compare and compare != number else 0,
-                       visible=len(history) > 1, interactive=bool(number))
+    return gr.Dropdown(choices=choices, value=compare if compare in records and compare != number else 0,
+                       visible=len(records) > 1, interactive=bool(number))
 
 
 def _progressText(simulation, history, progress):
     """진행 중인 도전 안내 문구 반환
 
-    - 도전 번호: 완료한 도전 수 + 1
+    - 도전 번호: 남아 있는 마지막 도전 번호 + 1
     - 진행 단계: 재고 배분 화면이면 "Allocation", 일별 운영 화면이면 다음에 진행할 영업일
     - 예: "Challenge 3 in progress · Day 4"
     """
@@ -507,7 +541,7 @@ def _progressText(simulation, history, progress):
         stage = "Allocation"
     else:
         stage = f"Day {len(simulation.getDailyResults()) + 1}"
-    return f"**{_challengeName(len(history) + 1)} in progress · {stage}**"
+    return f"**{_challengeName(_nextChallengeNumber(history))} in progress · {stage}**"
 
 
 def _homeUpdates(simulation, history, progress, temperature_band_labels):
@@ -519,7 +553,7 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
     - 새 도전 버튼: 진행 중인 도전이 있으면 보조 버튼(회색), 없으면 주 버튼
     - 기록 없음: 빈 목록 표, 도전·기간 선택란 비활성, 비교 선택란 숨김, 상세 비움
     - 기록 있음: 가장 최근 도전의 7일 종합 결과 표시
-    - 반환 순서: 안내 문구, 이어하기 버튼, 새 도전 버튼, 목록 표, 도전·기간·비교 선택란, 요약, 표, 그래프
+    - 반환 순서: 안내 문구, 이어하기 버튼, 새 도전 버튼, 삭제 버튼 영역, 목록 표, 도전·기간·비교 선택란, 요약, 표, 그래프
     """
     in_progress = progress is not None
     if history:
@@ -533,6 +567,7 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
     buttons = (
         gr.Button(visible=in_progress),
         gr.Button(variant="secondary" if in_progress else "primary"),
+        gr.Row(visible=bool(history)),
     )
 
     if not history:
@@ -540,10 +575,11 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
             text, *buttons, [],
             gr.Dropdown(choices=[], value=None, interactive=False),
             gr.Dropdown(choices=[], value=None, interactive=False),
-            _compareDropdown(history, None), "", [], "",
+            _compareDropdown({}, None), "", [], "",
         )
-    latest = len(history)
-    choices = [(_challengeName(number), number) for number in range(1, latest + 1)]
+    records = _numberedHistory(history)
+    latest = next(reversed(records))
+    choices = [(_challengeName(number), number) for number in records]
     # 모든 도전은 같은 7일 일정을 사용하므로 도전을 바꿔도 선택한 일차를 유지한다.
     periods = [("All 7 Days", 0)] + [
         (f"Day {result['day']} ({result['weekday']})", result["day"])
@@ -552,11 +588,11 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
     return (
         text,
         *buttons,
-        _historyRows(history),
+        _historyRows(records),
         gr.Dropdown(choices=choices, value=latest, interactive=True),
         gr.Dropdown(choices=periods, value=0, interactive=True),
-        _compareDropdown(history, latest),
-        *_historyDetailUpdates(simulation, history, latest, 0, 0, temperature_band_labels),
+        _compareDropdown(records, latest),
+        *_historyDetailUpdates(simulation, records, latest, 0, 0, temperature_band_labels),
     )
 
 
@@ -577,12 +613,15 @@ class ApplicationGUI:
         self._view_day_state = None     # 세션별 Day별 결과 보기에서 보고 있는 영업일 gr.State (0: 없음)
         self._history_state = None      # 브라우저에 저장한 완료 도전의 최종 결과와 일별 결과
         self._progress_state = None     # 세션별 진행 중인 도전의 화면 번호 gr.State (None: 없음)
-        self._confirm_checkbox = None   # 새 도전 확인창 결과 전달용 숨김 체크박스
+        self._confirm_checkbox = None   # 새 도전·기록 삭제 확인창 결과 전달용 숨김 체크박스
         self._home_screen = None        # 홈 화면 영역
         self._home_text = None          # 완료한 도전 수 또는 시작 안내, 진행 중인 도전 안내
         self._continue_button = None    # 이어하기 버튼 (진행 중인 도전이 있을 때만 표시)
         self._new_challenge_button = None
         self._history_table = None      # 도전 기록 목록 표
+        self._delete_row = None         # 완료 기록이 있을 때만 표시
+        self._delete_selected = None
+        self._delete_all = None
         self._history_dropdown = None   # 상세 결과를 볼 도전 선택란
         self._history_period = None     # 7일 종합 또는 영업일 선택란
         self._history_result_text = None  # 선택한 기간의 결과 요약
@@ -617,7 +656,8 @@ class ApplicationGUI:
         - 완료한 도전 수 (기록 없으면 시작 안내), 진행 중인 도전 안내
         - 이어하기 버튼 (진행 중인 도전이 있을 때만 표시), 새 도전 버튼
         - 도전 기록 목록 표 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
-        - 도전·기간·비교 선택란 아래에 요약, 상품별 결과 표, 매출 그래프 표시
+        - 도전·기간·비교 선택란과 선택한 도전 삭제·전체 기록 삭제 버튼
+        - 요약, 상품별 결과 표, 매출 그래프 표시
         """
         with gr.Column(visible=(self._current_screen == HOME_SCREEN)) as screen:
             gr.Markdown("## Home · My Challenges")
@@ -644,6 +684,9 @@ class ApplicationGUI:
                     self._history_compare = gr.Dropdown(
                         choices=[], value=None, label="Compare with", visible=False, scale=1, min_width=204
                     )
+                with gr.Row(visible=False, elem_classes=["history-delete-row"]) as self._delete_row:
+                    self._delete_selected = gr.Button("Delete Selected", size="sm", scale=0, min_width=140)
+                    self._delete_all = gr.Button("Delete All History", size="sm", scale=0, min_width=140)
                 self._history_result_text = gr.Markdown(elem_classes=["history-total-text"])
                 self._history_result_table = gr.Dataframe(
                     headers=FINAL_HEADERS, label="Results by Product", interactive=False
@@ -872,6 +915,7 @@ class ApplicationGUI:
 
         if simulation.isFinished():
             final_results = simulation.getFinalResults()
+            record = {**final_results, "daily_results": results, "number": _nextChallengeNumber(history)}
             yield (
                 simulation,
                 RESULT_SCREEN,
@@ -883,7 +927,7 @@ class ApplicationGUI:
                 *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
                 gr.Button(interactive=True),
                 *([gr.skip()] * 3),
-                [*history, {**final_results, "daily_results": results}],
+                [*history, record],
                 gr.Button(interactive=True),
                 gr.Button(interactive=True),
                 None,
@@ -960,10 +1004,25 @@ class ApplicationGUI:
 
     def handleHistorySelect(self, simulation, history, number, day, compare):
         """홈 화면의 도전·기간·비교 선택에 따라 비교 선택란과 상세 결과 갱신"""
+        records = _numberedHistory(history)
         return (
-            _compareDropdown(history, number, compare),
-            *_historyDetailUpdates(simulation, history, number, day, compare, self._temperature_band_labels),
+            _compareDropdown(records, number, compare),
+            *_historyDetailUpdates(simulation, records, number, day, compare, self._temperature_band_labels),
         )
+
+    def handleDeleteSelected(self, simulation, history, progress, number, confirmed):
+        """비교 대상은 유지하고 Challenge Details에서 선택한 도전만 삭제"""
+        records = _numberedHistory(history)
+        if not confirmed or number not in records:
+            return gr.skip()
+        remaining = [{**record, "number": n} for n, record in records.items() if n != number]
+        return (remaining, *_homeUpdates(simulation, remaining, progress, self._temperature_band_labels))
+
+    def handleDeleteAll(self, simulation, history, progress, confirmed):
+        """완료 기록만 비우고 진행 중인 도전은 유지"""
+        if not confirmed or not history:
+            return gr.skip()
+        return ([], *_homeUpdates(simulation, [], progress, self._temperature_band_labels))
 
     def handleNewChallenge(self, simulation, confirmed):
         """새 도전 버튼 클릭 이벤트 처리 (홈 화면)
@@ -1018,7 +1077,7 @@ class ApplicationGUI:
                 default_value=[], storage_key="popup-inventory.history.v1", secret="popup-inventory-history-v1"
             )
             self._progress_state = gr.State(None)  # 진행 중인 도전 없음에서 시작
-            self._confirm_checkbox = gr.Checkbox(value=True, visible=False)
+            self._confirm_checkbox = gr.Checkbox(value=False, visible=False)
 
             self.showHomeScreen()
             self.showAllocationScreen()
@@ -1034,7 +1093,7 @@ class ApplicationGUI:
             detail_outputs = [self._history_compare, self._history_result_text,
                               self._history_result_table, self._history_chart]
             home_outputs = [self._home_text, self._continue_button, self._new_challenge_button,
-                            self._history_table, self._history_dropdown, self._history_period, *detail_outputs]
+                            self._delete_row, self._history_table, self._history_dropdown, self._history_period, *detail_outputs]
 
             demo.load(
                 self.handleHome,
@@ -1104,6 +1163,21 @@ class ApplicationGUI:
                 inputs=history_inputs,
                 trigger_mode="always_last",
                 outputs=detail_outputs,
+                show_progress="hidden",
+            )
+            delete_inputs = [self._simulation_state, self._history_state, self._progress_state]
+            self._delete_selected.click(
+                self.handleDeleteSelected,
+                inputs=[*delete_inputs, self._history_dropdown, self._confirm_checkbox],
+                outputs=[self._history_state, *home_outputs],
+                js=DELETE_SELECTED_JS,
+                show_progress="hidden",
+            )
+            self._delete_all.click(
+                self.handleDeleteAll,
+                inputs=[*delete_inputs, self._confirm_checkbox],
+                outputs=[self._history_state, *home_outputs],
+                js=DELETE_ALL_JS,
                 show_progress="hidden",
             )
             self._new_challenge_button.click(
