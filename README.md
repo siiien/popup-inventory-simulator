@@ -66,7 +66,7 @@ Sales play out across nine hourly intervals from 11:00 to 20:00. The results sho
 <details>
 <summary>Temperature guide</summary>
 
-Select **Hint** to open the clothing guide and **Close** to return to the rankings. Product-specific factors in [data.py](data.py) determine demand.
+Select **Hint** to open the clothing guide and **Close** to return to the rankings. Product-specific factors in [app/data.py](app/data.py) determine demand.
 
 ![Dress by Temperature guide over the daily operation screen](docs/screenshots/04-temperature-hint.png)
 
@@ -175,7 +175,7 @@ The application uses Python 3.12 and Gradio 6.33.0. `main.py` builds the model w
 
 ![ApplicationGUI calls Simulation and reporting helpers. Simulation manages six products and one inventory.](docs/diagrams/class-relationships.png)
 
-`ApplicationGUI` asks `Simulation` for stock, capacity and sales results. It reads product names, prices and images from the objects returned by `getProducts()`. The functions in `reporting.py` read simulation results without changing stock. A recommended change is represented by the frozen `AllocationChange` dataclass.
+`ApplicationGUI` asks `Simulation` for stock, capacity and sales results. It reads product names, prices and images from the objects returned by `getProducts()`. The functions in `app/reporting.py` read simulation results without changing stock. A recommended change is represented by the frozen `AllocationChange` dataclass.
 
 ### Detailed Class Diagrams
 
@@ -213,27 +213,29 @@ Four `gr.State` components track the simulation, current screen, day being revie
 
 </details>
 
-### Files and Responsibilities
+### Project Structure
+
+Run the app from `main.py` at the repository root. The `app/` package contains the simulation and Gradio interface. The interface loads its stylesheet and images from `assets/`. Automated tests live in `tests/` and the diagrams and screenshots are in `docs/`.
 
 | File | Responsibility |
 |---|---|
 | [main.py](main.py) | Creates product, inventory, and simulation objects, then launches the GUI |
-| [data.py](data.py) | Defines products, initial warehouse stock, the seven-day schedule, and demand factors |
-| [product.py](product.py) | `Product` — exposes product attributes and weather/temperature factors |
-| [inventory.py](inventory.py) | `Inventory` — validates allocation and handles stock transfers, sales, and returns |
-| [simulation.py](simulation.py) | `Simulation` — validates display rankings, calculates demand, runs each day, and aggregates results |
-| [reporting.py](reporting.py) | Builds hourly sales steps, allocation suggestions and CSV reports |
-| [gui.py](gui.py) | Builds Gradio screens and handles navigation, comparisons and history |
-| [styles.css](styles.css) | Styles the dashboard, product cards, charts and responsive layouts |
-| [test_simulation.py](test_simulation.py) | Tests simulation rules and reports with Python's `unittest` |
+| [app/data.py](app/data.py) | Defines products, initial warehouse stock, the seven-day schedule, and demand factors |
+| [app/product.py](app/product.py) | `Product` — exposes product attributes and weather/temperature factors |
+| [app/inventory.py](app/inventory.py) | `Inventory` — validates allocation and handles stock transfers, sales, and returns |
+| [app/simulation.py](app/simulation.py) | `Simulation` — validates display rankings, calculates demand, runs each day, and aggregates results |
+| [app/reporting.py](app/reporting.py) | Builds hourly sales steps, allocation suggestions and CSV reports |
+| [app/gui.py](app/gui.py) | Builds Gradio screens and handles navigation, comparisons and history |
+| [assets/styles.css](assets/styles.css) | Styles the dashboard, product cards, charts and responsive layouts |
+| [assets/images/](assets/images/) | Product photos and the temperature guide |
+| [tests/test_simulation.py](tests/test_simulation.py) | Tests simulation rules and reports with Python's `unittest` |
 | [requirements.txt](requirements.txt) | Pins the Gradio version |
-| [images/](images/) | Product photos and the temperature guide |
 | [docs/diagrams/](docs/diagrams/) | Class relationships and detailed class diagrams |
 | [docs/screenshots/](docs/screenshots/) | Desktop screenshots from the two example runs |
 
 ## Run Locally
 
-Use **Python 3.12** and the **develop** branch for the version shown here. Clone the repository, then run the commands from its root so the app can find the files in `images/`.
+Use **Python 3.12** and the **develop** branch for the version shown here. Clone the repository, then run the commands from its root.
 
 ```sh
 git clone --branch develop https://github.com/siiien/popup-inventory-simulator.git

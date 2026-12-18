@@ -19,11 +19,11 @@ import base64
 import os
 import time
 from html import escape
-from pathlib import Path
 
 import gradio as gr
 
-from reporting import challengeCsv, displayRank, hourlySteps, openingStock, suggestAllocation
+from .data import ASSETS_DIR, IMAGES_DIR
+from .reporting import challengeCsv, displayRank, hourlySteps, openingStock, suggestAllocation
 
 # 화면 번호
 HOME_SCREEN = 0        # 홈 (도전 기록)
@@ -54,8 +54,8 @@ BURGUNDY = gr.themes.Color(
 APP_THEME = gr.themes.Default(primary_hue=BURGUNDY, secondary_hue=BURGUNDY)
 
 # 힌트 팝업: 기온별 옷차림 이미지 경로
-TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
-APP_CSS = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
+TEMPERATURE_GUIDE_IMAGE = str(IMAGES_DIR / "temperature_guide.png")
+APP_CSS = (ASSETS_DIR / "styles.css").read_text(encoding="utf-8")
 
 # 홈 화면: 도전 기록이 없을 때 안내 문구
 NO_HISTORY_TEXT = "No challenges yet. Press New Challenge to start."
@@ -1027,10 +1027,10 @@ class ApplicationGUI:
     def launch(self):
         """gr.Blocks 안에 4개 화면 구성, 버튼 이벤트 연결 후 Gradio 앱 실행
 
-        - 현재 재고 목록의 사진 표시를 위해 images 폴더를 gr.set_static_paths로 허용
+        - 현재 재고 목록의 사진 표시를 위해 assets/images 폴더를 gr.set_static_paths로 허용
         - 화면 공통 CSS(APP_CSS)와 버건디 테마(APP_THEME) 적용
         """
-        gr.set_static_paths(paths=["images"])
+        gr.set_static_paths(paths=[IMAGES_DIR])
         with gr.Blocks(title="7-Day Pop-Up Store Sales Strategy Simulator") as demo:
             gr.Markdown("# 7-Day Pop-Up Store Sales Strategy Simulator")
             self._simulation_state = gr.State(self._simulation)

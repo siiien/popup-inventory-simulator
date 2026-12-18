@@ -6,6 +6,10 @@
 """
 
 from decimal import Decimal
+from pathlib import Path
+
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+IMAGES_DIR = ASSETS_DIR / "images"
 
 # 팝업스토어 최대 수용량
 POPUP_CAPACITY = 1000
@@ -63,20 +67,20 @@ UMBRELLA_TEMPERATURE_FACTORS = _temperature_factors("1.00", "1.00", "1.00", "1.0
 
 # (상품 ID, 상품명, 판매 가격, 기준 일일 수요, 초기 창고 재고, 날씨 가중치, 기온 가중치, 이미지 경로)
 # 기준 일일 수요는 기온 가중치 추가에 맞춰 기존 값의 1.4배로 조정했다.
-# 이미지는 브랜드 상품 페이지에서 직접 저장해 images 폴더에 넣는다.
+# 이미지는 브랜드 상품 페이지에서 직접 저장해 assets/images 폴더에 넣는다.
 PRODUCT_DATA = [
     ("P01", "G COMFORT HOODIE (BLACK)", 62000, 98, 300,
-     GENERAL_WEATHER_FACTORS, HOODIE_TEMPERATURE_FACTORS, "images/P01.png"),
+     GENERAL_WEATHER_FACTORS, HOODIE_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P01.png")),
     ("P02", "G BABY TEE (COTTON CANDY)", 42000, 140, 400,
-     GENERAL_WEATHER_FACTORS, TEE_TEMPERATURE_FACTORS, "images/P02.png"),
+     GENERAL_WEATHER_FACTORS, TEE_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P02.png")),
     ("P03", "G PATCH CAP (WHITE NAVY)", 68000, 112, 300,
-     CAP_WEATHER_FACTORS, CAP_TEMPERATURE_FACTORS, "images/P03.png"),
+     CAP_WEATHER_FACTORS, CAP_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P03.png")),
     ("P04", "G PACKABLE HOOD JACKET (IVORY)", 198000, 63, 200,
-     GENERAL_WEATHER_FACTORS, HOOD_JACKET_TEMPERATURE_FACTORS, "images/P04.png"),
+     GENERAL_WEATHER_FACTORS, HOOD_JACKET_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P04.png")),
     ("P05", "G MIX FUR JACKET (BROWN)", 358000, 28, 100,
-     GENERAL_WEATHER_FACTORS, FUR_JACKET_TEMPERATURE_FACTORS, "images/P05.png"),
+     GENERAL_WEATHER_FACTORS, FUR_JACKET_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P05.png")),
     ("P06", "GLOWNY X MY MELODY MINI BOW UV UMBRELLA (NAVY)", 58000, 168, 400,
-     UMBRELLA_WEATHER_FACTORS, UMBRELLA_TEMPERATURE_FACTORS, "images/P06.png"),
+     UMBRELLA_WEATHER_FACTORS, UMBRELLA_TEMPERATURE_FACTORS, str(IMAGES_DIR / "P06.png")),
 ]
 
 # 7일 일정 (금요일 ~ 목요일). 재시작해도 동일하게 유지한다.

@@ -5,11 +5,11 @@ import io
 import unittest
 from decimal import Decimal
 
-from inventory import Inventory
+from app.inventory import Inventory
 from main import createSimulation
-from product import Product
-from reporting import challengeCsv, hourlySteps, suggestAllocation
-from simulation import Simulation
+from app.product import Product
+from app.reporting import challengeCsv, hourlySteps, suggestAllocation
+from app.simulation import Simulation
 
 
 ALLOCATION = {"P01": 200, "P02": 100, "P03": 200, "P04": 100, "P05": 100, "P06": 300}
