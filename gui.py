@@ -16,13 +16,14 @@
 """
 
 import base64
-import csv
-import io
 import os
 import time
 from html import escape
+from pathlib import Path
 
 import gradio as gr
+
+from reporting import challengeCsv, displayRank, hourlySteps, openingStock, suggestAllocation
 
 # 화면 번호
 HOME_SCREEN = 0        # 홈 (도전 기록)
@@ -35,10 +36,6 @@ DAY_RESULT_HEADERS = ["Product ID", "Product", "Display Rank", "Demand", "Sold",
 FINAL_HEADERS = ["Product ID", "Product", "Initial Stock", "Total Sold", "Lost to Sold-Out", "Remaining (Before Return)"]
 HISTORY_HEADERS = ["Challenge", "Total Revenue", "Total Sold", "Lost to Sold-Out"]
 
-# 하루 판매 연출: 시간대 시작 시각(11시~19시)과 시간대별 수요 비율(%, 합 100)
-# 점심(12~14시)과 저녁(17~19시)에 손님이 몰리는 고정 패턴
-SALES_HOURS = [11, 12, 13, 14, 15, 16, 17, 18, 19]
-HOURLY_DEMAND_RATIOS = [6, 14, 14, 8, 8, 10, 14, 16, 10]
 # 연출 단계 간격 (초)
 ANIMATION_STEP_SECONDS = 0.6
 
@@ -58,274 +55,7 @@ APP_THEME = gr.themes.Default(primary_hue=BURGUNDY, secondary_hue=BURGUNDY)
 
 # 힌트 팝업: 기온별 옷차림 이미지 경로
 TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
-# 화면 공통 CSS (launch()에서 적용)
-# - 바깥 영역: 화면 전체를 어둡게 덮는 배경, 가운데 정렬
-# - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
-# - Day별 결과 보기의 이전 날·다음 날 버튼 줄은 가운데 정렬
-# - 홈 화면: 지표 카드, 상세 패널, 매출 그래프와 전략 분석, CSV 다운로드
-# - 힌트 버튼: 다른 버튼과 구분되도록 연노랑 표시 (다크 모드에서는 어두운 황토 배경)
-APP_CSS = """
-.screen-title, .hint-row, .allocation-bar { align-items: center; }
-.product-grid, .product-overview, .daily-layout {
-    display: grid !important;
-    align-items: stretch !important;
-}
-.product-overview { grid-template-columns: 40% minmax(0, 1fr); gap: 6px !important; }
-.daily-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
-.product-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.product-card {
-    border: 1px solid var(--block-border-color);
-    border-radius: 12px !important;
-    background: var(--block-background-fill) !important;
-    padding: 14px !important;
-    justify-content: space-between;
-    height: 100%;
-}
-.product-info, .stock-list, .capacity, .sales-summary, .performance {
-    color: var(--body-text-color);
-    font-variant-numeric: tabular-nums;
-    font-size: 14px;
-}
-.product-info {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-height: 144px;
-}
-.product-info b, .stock-list b { color: #873858; }
-.dark .product-info b, .dark .stock-list b { color: #e0a2bc; }
-.product-info span { margin-top: auto; font-size: 18px; font-weight: 600; }
-.product-info small, .stock-list > div:first-child span { font-size: 13px; }
-.allocation-controls { align-items: end; gap: 8px !important; }
-.allocation-controls button { margin-bottom: 12px; }
-.allocation-bar {
-    position: sticky !important;
-    bottom: 0;
-    z-index: 5;
-    padding: 12px 16px;
-    background: var(--block-background-fill);
-    border: 1px solid var(--block-border-color);
-    border-radius: 12px;
-    box-shadow: 0 -4px 16px #3010200a;
-}
-.capacity > div, .stock-list > div:first-child {
-    display: flex;
-    justify-content: space-between;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-.capacity.over-limit { color: #ae233c; }
-.dark .capacity.over-limit { color: #ffb4bc; }
-.capacity progress, .stock-list progress, .day-progress {
-    display: block;
-    appearance: none;
-    border: none;
-    border-radius: 6px;
-    overflow: hidden;
-    background: var(--border-color-primary);
-    --fill: #873858;
-    width: 100%;
-    height: 7px;
-    margin-top: 6px;
-}
-.over-limit progress { --fill: #ce2038; }
-progress.day-progress::-webkit-progress-bar, :is(.capacity, .stock-list) progress::-webkit-progress-bar {
-    background: transparent;
-}
-progress.day-progress::-webkit-progress-value, :is(.capacity, .stock-list) progress::-webkit-progress-value {
-    background: var(--fill);
-}
-progress.day-progress::-moz-progress-bar, :is(.capacity, .stock-list) progress::-moz-progress-bar {
-    background: var(--fill);
-}
-.stock-list {
-    display: grid;
-    height: 100%;
-    align-items: center;
-    border-radius: 12px;
-    border: 1px solid var(--block-border-color);
-    padding: 0 16px;
-}
-.stock-list > div { padding: 10px 0; }
-.stock-list > div + div {
-    display: grid;
-    align-items: center;
-    grid-template-columns: 48px 1fr 84px;
-    gap: 12px;
-    border-top: 1px solid var(--block-border-color);
-}
-.stock-list img { width: 48px; height: 44px; object-fit: contain; border-radius: 6px; }
-.stock-list span:last-child { text-align: right; }
-.day-viewer:not(:has(.sales-summary)) { display: none !important; }
-.sales-summary { display: flex; align-items: center; gap: 12px 32px; flex-wrap: wrap; }
-.sales-summary > div { display: grid; gap: 4px; }
-.sales-summary > div:first-child { margin-right: auto; }
-.sales-summary strong { font-size: 18px; }
-.performance {
-    margin: 14px 0;
-    padding: 16px;
-    background: #f8f5f6;
-    border-radius: 12px;
-    line-height: 1.6;
-}
-.dark .performance { background: var(--panel-background-fill); }
-@media (max-width: 1060px) {
-    .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 700px) {
-    .product-grid { grid-template-columns: 1fr; }
-    .allocation-bar { gap: 8px !important; padding: 10px; }
-    .allocation-bar > :first-child { flex-basis: 100%; }
-    .allocation-bar button { flex-grow: 1 !important; min-width: 90px !important; }
-    .sales-summary { gap: 10px; justify-content: space-between; }
-    .sales-summary > div:first-child { width: 100%; }
-    .sales-summary strong { font-size: 16px; }
-    .stock-list { padding: 0 10px; font-size: 12px; }
-    .stock-list > div + div { grid-template-columns: 38px 1fr 70px; gap: 8px; }
-    .day-nav-row { gap: 6px !important; }
-}
-
-.day-nav-row { justify-content: center; }
-.day-nav-row button { font-size: 14px; padding-inline: 6px; }
-.home-actions { align-items: center; }
-.home-metrics, .insights {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-    font-variant-numeric: tabular-nums;
-    color: var(--body-text-color);
-}
-.home-metrics > div {
-    display: grid;
-    gap: 6px;
-    padding: 18px 20px;
-    border: 1px solid var(--block-border-color);
-    border-radius: 12px;
-    background: var(--block-background-fill);
-    font-size: 14px;
-    font-weight: 500;
-}
-.home-metrics > div:nth-child(2) { background: #6d2944; color: white; border-color: #6d2944; }
-.home-metrics > div:nth-child(2) > * { color: white; }
-.home-metrics strong { font-size: clamp(19px, 2.3vw, 28px); line-height: 1.2; }
-.home-note { margin-top: 12px; color: var(--body-text-color); }
-.history-detail-panel { padding: 18px !important; }
-.history-total-text { overflow-x: auto; }
-.history-total-text table {
-    width: 100%;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-    background: var(--block-background-fill);
-}
-.insights { grid-template-columns: 1.2fr 1fr; }
-.strategy { display: grid; align-content: start; gap: 10px; }
-.strategy-name { font-weight: 600; margin-top: 4px; }
-.strategy-metric {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px;
-    border-bottom: 1px solid var(--block-border-color);
-    padding-bottom: 8px;
-    font-size: 14px;
-}
-.strategy small { display: block; font-size: 13px; color: #625b65; }
-.dark .strategy small { color: #cfc6d0; }
-.strategy-metric b { font-size: 17px; }
-.csv-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 14px; }
-.csv-links a {
-    background: var(--block-background-fill);
-    border: 1px solid var(--block-border-color);
-    border-radius: 8px;
-    padding: 8px 12px;
-    font-weight: 600;
-    text-decoration: none;
-}
-.csv-links a:hover { border-color: currentColor; }
-@media (max-width: 800px) {
-    .daily-layout, .insights, .home-metrics { grid-template-columns: 1fr; gap: 8px; }
-    .home-metrics > div {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px;
-    }
-    .history-detail-panel { padding: 8px !important; }
-    .history-total-text table :is(th, td) { padding: 7px 4px; font-size: 12px; }
-    .csv-links > span { width: 100%; }
-    .csv-links a { font-size: 13px; padding: 8px; }
-    .home-actions h2 { font-size: 18px; white-space: nowrap; }
-    .home-actions button { flex-grow: 1 !important; min-width: 140px !important; }
-}
-.history-total-text table :is(th, td) { border-color: var(--block-border-color); text-align: right; }
-.history-total-text table :is(th, td):first-child { text-align: left; }
-.history-total-text th { background: var(--background-fill-secondary); }
-.history-delete-row { justify-content: flex-end; }
-.history-delete-row button { color: #982533; }
-.dark .history-delete-row button { color: #ffb4bc; }
-.history-detail-panel { background: #f8f5f6; }
-.dark .history-detail-panel { background: var(--panel-background-fill); }
-.history-total-text:has(span.md:empty) { display: none; }
-.revenue-chart { display: grid; align-items: center; }
-.revenue-chart, .strategy {
-    padding: 14px;
-    background: var(--block-background-fill);
-    border: 1px solid var(--block-border-color);
-    border-radius: var(--block-radius);
-    color: var(--body-text-color);
-    font-variant-numeric: tabular-nums;
-}
-.revenue-row {
-    display: grid;
-    grid-template-columns: 5.5em minmax(0, 1fr) 7em;
-    gap: 8px;
-    align-items: center;
-    font-size: clamp(12px, 2vw, 14px);
-    padding: 4px 0;
-}
-.revenue-row.is-selected { font-weight: bold; background: var(--background-fill-secondary); }
-.revenue-row span:last-child { text-align: right; }
-.revenue-track { background: var(--border-color-primary); border-radius: 4px; }
-.revenue-bar { height: 10px; border-radius: 4px; background: #873858; }
-.dark .revenue-bar { background: #e0a2bc; }
-.revenue-bar.series-1 { background: #287e7b; }
-.dark .revenue-bar.series-1 { background: #72c9bf; }
-.hint-row button.hint-button {
-    background: #fef3c7;
-    border-color: #fcd34d;
-    color: #78350f;
-}
-.hint-row button.hint-button:hover { background: #fde68a; }
-.dark .hint-row button.hint-button {
-    background: #78350f;
-    border-color: #b45309;
-    color: #fef3c7;
-}
-.dark .hint-row button.hint-button:hover { background: #92400e; }
-.hint-popup {
-    position: fixed !important;
-    inset: 0;
-    z-index: 1000;
-    background: rgba(0, 0, 0, 0.5);
-    justify-content: center;
-    align-items: center;
-}
-.hint-popup-box {
-    flex: 0 0 auto !important;
-    width: min(460px, 90vw);
-    min-width: 0 !important;
-    max-height: 90vh;
-    overflow-y: auto;
-    padding: 16px;
-    border-radius: var(--radius-lg);
-    background: var(--background-fill-primary);
-    box-shadow: var(--shadow-drop-lg);
-}
-"""
+APP_CSS = Path(__file__).with_name("styles.css").read_text(encoding="utf-8")
 
 # 홈 화면: 도전 기록이 없을 때 안내 문구
 NO_HISTORY_TEXT = "No challenges yet. Press New Challenge to start."
@@ -441,7 +171,7 @@ def _stockList(simulation):
     for product in simulation.getProducts():
         pid = product.getProductId()
         stock = simulation.getStock(pid)
-        initial = stock + sum(r["sold"][pid] for r in results)
+        initial = openingStock(results[0], pid) if results else stock
         status = f"{stock:,} / {initial:,}" if stock else ("Sold out" if initial else "Not stocked")
         image = product.getImagePath()
         photo = (f'<img src="/gradio_api/file={escape(os.path.abspath(image))}" alt="">'
@@ -507,14 +237,11 @@ def _dayResultRows(simulation, result, sort_demand=None):
     rows = []
     for product in products:
         product_id = product.getProductId()
-        if product_id in result["order"]:
-            rank = f"Rank {result['order'].index(product_id) + 1}"
-        else:
-            rank = "-"
+        rank = displayRank(result, product_id)
         rows.append([
             product_id,
             product.getName(),
-            rank,
+            f"Rank {rank}" if rank else "-",
             result["demand"][product_id],
             result["sold"][product_id],
             result["lost"][product_id],
@@ -522,46 +249,6 @@ def _dayResultRows(simulation, result, sort_demand=None):
             result["remaining"][product_id] if result["remaining"][product_id] > 0 else "Sold Out",
         ])
     return rows
-
-
-def _hourlySteps(simulation, result):
-    """하루 결과를 시간대별 누적 값으로 나눈 연출 단계 목록 반환
-
-    - 각 단계: result와 같은 구성의 dict + hour(시간대 시작 시각), sold_out(그때까지 품절된 (시각, 상품 ID) 목록)
-    - 누적 수요: 하루 수요 × 누적 비율 (소수점 버림, 마지막 단계는 하루 수요와 같음)
-    - 누적 판매량: min(누적 수요, 그날 시작 재고), 놓친 판매량: 누적 수요 − 누적 판매량
-    - 마지막 단계의 수요·판매량·매출·잔여 재고는 result와 동일
-    """
-    prices = {product.getProductId(): product.getPrice() for product in simulation.getProducts()}
-    start_stock = {product_id: result["sold"][product_id] + result["remaining"][product_id]
-                   for product_id in prices}
-    steps = []
-    sold_out = []
-    cumulative_ratio = 0
-    previous_remaining = dict(start_stock)
-    for hour, ratio in zip(SALES_HOURS, HOURLY_DEMAND_RATIOS):
-        cumulative_ratio += ratio
-        demand = {product_id: result["demand"][product_id] * cumulative_ratio // 100
-                  for product_id in prices}
-        sold = {product_id: min(demand[product_id], start_stock[product_id]) for product_id in prices}
-        remaining = {product_id: start_stock[product_id] - sold[product_id] for product_id in prices}
-        for product_id in prices:
-            if previous_remaining[product_id] > 0 and remaining[product_id] == 0:
-                sold_out.append((hour, product_id))
-        revenue = {product_id: sold[product_id] * prices[product_id] for product_id in prices}
-        steps.append({
-            **result,
-            "hour": hour,
-            "demand": demand,
-            "sold": sold,
-            "lost": {product_id: demand[product_id] - sold[product_id] for product_id in prices},
-            "revenue": revenue,
-            "remaining": remaining,
-            "total_revenue": sum(revenue.values()),
-            "sold_out": list(sold_out),
-        })
-        previous_remaining = remaining
-    return steps
 
 
 def _salesSummary(results, result, temperature_band_labels):
@@ -602,6 +289,26 @@ def _dayViewUpdates(simulation, day, temperature_band_labels):
     )
 
 
+def _dailyUpdates(simulation, day, temperature_band_labels):
+    """영업 시작과 다음 날 전환에 공통으로 쓰는 일별 화면 출력 순서."""
+    return (
+        _dayInfo(simulation, temperature_band_labels),
+        _stockList(simulation),
+        *_dayViewUpdates(simulation, day, temperature_band_labels),
+    )
+
+
+def _dayControls(*, running, ranks=None, history=None):
+    """영업 중에는 버튼을 잠그고, 마감 후 진열 순위 또는 완료 기록을 갱신한다."""
+    return (
+        gr.Button(interactive=not running),  # 하루 진행
+        *(ranks if ranks is not None else [gr.skip()] * 3),
+        history if history is not None else gr.skip(),
+        gr.Button(interactive=not running),  # 홈
+        gr.Button(interactive=not running),  # 힌트
+    )
+
+
 def _finalResultText(final_results):
     """7일간 총매출 안내 문구 반환"""
     return f"## 7-Day Total Revenue: {_formatWon(final_results['total_revenue'])}"
@@ -610,25 +317,20 @@ def _finalResultText(final_results):
 def _finalResultRows(simulation, final_results):
     """상품별 초기 배분량, 누적 판매량, 품절로 놓친 판매량, 창고 반환 전 잔여 재고 표 데이터 반환
 
-    - 운영 중 재입고가 없으므로 초기 배분량은 누적 판매량과 반환 전 잔여 재고의 합
-
     - 행 순서: 누적 판매량 높은 순, 판매량이 같으면 상품 ID 순
     """
     products = sorted(
         simulation.getProducts(),
         key=lambda product: (-final_results["sold"][product.getProductId()], product.getProductId()),
     )
-    return [
-        [
-            product.getProductId(),
-            product.getName(),
-            final_results["sold"][product.getProductId()] + final_results["remaining"][product.getProductId()],
-            final_results["sold"][product.getProductId()],
-            final_results["lost"][product.getProductId()],
-            final_results["remaining"][product.getProductId()],
-        ]
-        for product in products
-    ]
+    rows = []
+    for product in products:
+        pid = product.getProductId()
+        rows.append([
+            pid, product.getName(), openingStock(final_results, pid),
+            final_results["sold"][pid], final_results["lost"][pid], final_results["remaining"][pid],
+        ])
+    return rows
 
 
 def _challengeName(number):
@@ -748,43 +450,12 @@ def _strategyAnalysis(products, challenges, day):
     return "".join(html) + "</div>"
 
 
-def _challengeCsv(products, record, number):
-    """한 도전의 전체 영업일을 상품별로 내보낸다. 원화·수량은 스프레드시트용 숫자로 유지."""
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer)
-    writer.writerow([
-        "Challenge", "Day", "Weekday", "Weather", "Temperature (°C)", "Product ID", "Product",
-        "Unit Price (KRW)", "Initial Stock", "Opening Stock", "Display Rank", "Demand", "Sold",
-        "Lost Sales", "Revenue (KRW)", "Est. Lost Revenue (KRW)", "Remaining",
-    ])
-    for day, result in enumerate(record["daily_results"], start=1):
-        for product in products:
-            pid = product.getProductId()
-            price = product.getPrice()
-            order = result["order"]
-            sold = result["sold"][pid]
-            remaining = result["remaining"][pid]
-            lost = result["lost"][pid]
-            row = [
-                number, day, result["weekday"], result["weather"], result["temperature"], pid,
-                product.getName(), price, record["sold"][pid] + record["remaining"][pid],
-                sold + remaining, order.index(pid) + 1 if pid in order else "",
-                result["demand"][pid], sold, lost, result["revenue"][pid], lost * price, remaining,
-            ]
-            # 브라우저 저장소에서 읽은 문자열이 스프레드시트 수식으로 실행되지 않도록 처리
-            writer.writerow(
-                "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
-                for v in row
-            )
-    return buffer.getvalue().encode("utf-8-sig")
-
-
 def _historyInsights(simulation, challenges, day):
     """서버에 사용자 파일을 남기지 않고 각 도전의 7일 CSV를 다운로드 링크로 제공한다."""
     products = simulation.getProducts()
     links = []
     for number, record in challenges:
-        content = base64.b64encode(_challengeCsv(products, record, number)).decode("ascii")
+        content = base64.b64encode(challengeCsv(products, record, number)).decode("ascii")
         links.append(
             f'<a download="challenge-{number}-7-days.csv" href="data:text/csv;base64,{content}">'
             f'↓ {_challengeName(number)} CSV</a>'
@@ -798,25 +469,14 @@ def _historyInsights(simulation, challenges, day):
 
 def _nextAllocationTip(simulation, record):
     """동일한 진열·수요를 가정해 창고 재고와 팝업 공간 안에서 가능한 배분 변경을 제안한다."""
-    remaining = record["remaining"]
-    unused = simulation.getCapacity() - sum(record["sold"].values()) - sum(remaining.values())
-    donor = max(remaining, key=remaining.get)
-    candidates = []
-    for product in simulation.getProducts():
-        pid = product.getProductId()
-        # 행사 종료 시 반환된 재고는 이미 최초 배분량에 포함된다.
-        extra = simulation.getWarehouseStock(pid) - remaining[pid]
-        quantity = min(record["lost"][pid], extra, unused + remaining[donor])
-        if quantity > 0:
-            candidates.append((quantity * product.getPrice(), quantity, pid))
-    if not candidates:
+    change = suggestAllocation(simulation, record)
+    if change is None:
         if not any(record["lost"].values()):
             return "All demand was met. Try a different display order to increase sales."
         return "Try ranking higher-priced products earlier to make the most of limited stock."
-    _, quantity, target = max(candidates)
-    tip = f"Try adding {_units(quantity)} of {target}."
-    if quantity > unused:
-        tip += f" Reduce {donor} by {_units(quantity - unused)} to make room."
+    tip = f"Try adding {_units(change.increase)} of {change.target}."
+    if change.decrease:
+        tip += f" Reduce {change.donor} by {_units(change.decrease)} to make room."
     return tip + " This assumes the same demand as this week."
 
 
@@ -1178,9 +838,7 @@ class ApplicationGUI:
             DAILY_SCREEN,
             0,
             *_screenUpdates(DAILY_SCREEN),
-            _dayInfo(simulation, self._temperature_band_labels),
-            _stockList(simulation),
-            *_dayViewUpdates(simulation, 0, self._temperature_band_labels),
+            *_dailyUpdates(simulation, 0, self._temperature_band_labels),
             *_rankDropdownUpdates(simulation),
             DAILY_SCREEN,
         )
@@ -1212,7 +870,7 @@ class ApplicationGUI:
 
         view_day = result["day"]
         results = simulation.getDailyResults()
-        for step in _hourlySteps(simulation, result):
+        for step in hourlySteps(simulation.getProducts(), result):
             yield (
                 simulation,
                 DAILY_SCREEN,
@@ -1225,10 +883,7 @@ class ApplicationGUI:
                 gr.Button(interactive=False),
                 gr.Button(interactive=False),
                 *([gr.skip()] * 6),
-                gr.Button(interactive=False),
-                *([gr.skip()] * 4),
-                gr.Button(interactive=False),
-                gr.Button(interactive=False),
+                *_dayControls(running=True),
                 gr.skip(),
             )
             time.sleep(ANIMATION_STEP_SECONDS)
@@ -1245,11 +900,7 @@ class ApplicationGUI:
                 _finalReport(simulation, record, history),
                 _finalResultRows(simulation, final_results),
                 *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
-                gr.Button(interactive=True),
-                *([gr.skip()] * 3),
-                [*history, record],
-                gr.Button(interactive=True),
-                gr.Button(interactive=True),
+                *_dayControls(running=False, history=[*history, record]),
                 None,
             )
             return
@@ -1259,15 +910,9 @@ class ApplicationGUI:
             DAILY_SCREEN,
             view_day,
             *_screenUpdates(DAILY_SCREEN),
-            _dayInfo(simulation, self._temperature_band_labels),
-            _stockList(simulation),
-            *_dayViewUpdates(simulation, view_day, self._temperature_band_labels),
+            *_dailyUpdates(simulation, view_day, self._temperature_band_labels),
             *([gr.skip()] * 6),
-            gr.Button(interactive=True),
-            *_rankDropdownUpdates(simulation),
-            gr.skip(),
-            gr.Button(interactive=True),
-            gr.Button(interactive=True),
+            *_dayControls(running=False, ranks=_rankDropdownUpdates(simulation)),
             gr.skip(),
         )
 
