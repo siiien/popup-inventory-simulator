@@ -422,13 +422,8 @@ def _challengeName(number):
 
 
 def _numberedHistory(history):
-    """삭제 후에도 도전 번호 유지. 번호 없이 저장된 기존 기록은 원래 목록 순서를 사용한다."""
-    return {record.get("number", index): record for index, record in enumerate(history, start=1)}
-
-
-def _nextChallengeNumber(history):
-    """남아 있는 가장 최근 도전의 다음 번호 반환"""
-    return history[-1].get("number", len(history)) + 1 if history else 1
+    """기존 저장 번호와 관계없이 남은 기록에 완료 순서대로 1부터 번호를 매긴다."""
+    return dict(enumerate(history, start=1))
 
 
 def _historyRows(records):
@@ -533,7 +528,7 @@ def _compareDropdown(records, number, compare=0):
 def _progressText(simulation, history, progress):
     """진행 중인 도전 안내 문구 반환
 
-    - 도전 번호: 남아 있는 마지막 도전 번호 + 1
+    - 도전 번호: 남은 완료 기록 수 + 1
     - 진행 단계: 재고 배분 화면이면 "Allocation", 일별 운영 화면이면 다음에 진행할 영업일
     - 예: "Challenge 3 in progress · Day 4"
     """
@@ -541,7 +536,7 @@ def _progressText(simulation, history, progress):
         stage = "Allocation"
     else:
         stage = f"Day {len(simulation.getDailyResults()) + 1}"
-    return f"**{_challengeName(_nextChallengeNumber(history))} in progress · {stage}**"
+    return f"**{_challengeName(len(history) + 1)} in progress · {stage}**"
 
 
 def _homeUpdates(simulation, history, progress, temperature_band_labels):
@@ -578,7 +573,7 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
             _compareDropdown({}, None), "", [], "",
         )
     records = _numberedHistory(history)
-    latest = next(reversed(records))
+    latest = len(history)
     choices = [(_challengeName(number), number) for number in records]
     # 모든 도전은 같은 7일 일정을 사용하므로 도전을 바꿔도 선택한 일차를 유지한다.
     periods = [("All 7 Days", 0)] + [
@@ -915,7 +910,7 @@ class ApplicationGUI:
 
         if simulation.isFinished():
             final_results = simulation.getFinalResults()
-            record = {**final_results, "daily_results": results, "number": _nextChallengeNumber(history)}
+            record = {**final_results, "daily_results": results}
             yield (
                 simulation,
                 RESULT_SCREEN,
@@ -1015,7 +1010,7 @@ class ApplicationGUI:
         records = _numberedHistory(history)
         if not confirmed or number not in records:
             return gr.skip()
-        remaining = [{**record, "number": n} for n, record in records.items() if n != number]
+        remaining = [record for n, record in records.items() if n != number]
         return (remaining, *_homeUpdates(simulation, remaining, progress, self._temperature_band_labels))
 
     def handleDeleteAll(self, simulation, history, progress, confirmed):
