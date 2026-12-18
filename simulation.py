@@ -19,14 +19,14 @@ REQUIRED_RANK_MESSAGES = {
 class Simulation:
     def __init__(self, products, inventory, weather_schedule, temperature_schedule,
                  weekday_schedule, weekday_factors, display_factors):
-        self._products = products                  # 상품 6개의 Product 객체 리스트
+        self._products = tuple(products)
+        self._product_ids = tuple(product.getProductId() for product in self._products)
         self._inventory = inventory                # Inventory 객체
         self._weather_schedule = weather_schedule  # 7일간 미리 정한 날씨 목록
         self._temperature_schedule = temperature_schedule  # 7일간 낮 최고기온(°C)과 기온 구간 목록
         self._weekday_schedule = weekday_schedule  # 금요일부터 목요일까지의 요일 목록
         self._weekday_factors = weekday_factors    # 요일 수요 가중치
         self._display_factors = display_factors    # [1순위, 2순위, 3순위, 나머지 상품] 진열 순위 가중치
-        self._current_day = 0                      # 0~6: 진행 일차, 7: 운영 종료
         self._daily_results = []                   # 일별 결과 기록
 
     def start(self, allocation):
@@ -65,9 +65,8 @@ class Simulation:
         if len(set(selected)) != len(selected):
             raise ValueError(f"Duplicate products in display ranks ({', '.join(selected)})")
 
-        product_ids = [product.getProductId() for product in self._products]
         for product_id in selected:
-            if product_id not in product_ids:
+            if product_id not in self._product_ids:
                 raise ValueError(f"Unregistered product ID ({product_id})")
 
         sold_out = [product_id for product_id in selected if product_id not in in_stock_ids]
@@ -84,17 +83,18 @@ class Simulation:
         - 계산 전 validateDisplayOrder로 진열 순위 재검증
         - 반환값: {상품 ID: 수요}
         """
+        return self._calculateDemand(self.getDayInfo(), order)
+
+    def _calculateDemand(self, day_info, order):
+        """수요 조회와 실제 판매에 같은 진열 검증과 가중치를 적용한다."""
         self.validateDisplayOrder(order)
-        day_info = self.getDayInfo()
         weekday_factor = self._weekday_factors[day_info["weekday"]]
+        display = {pid: self._display_factors[rank] for rank, pid in enumerate(order) if pid is not None}
 
         demand = {}
         for product in self._products:
             product_id = product.getProductId()
-            if product_id in order:
-                display_factor = self._display_factors[order.index(product_id)]
-            else:
-                display_factor = self._display_factors[-1]
+            display_factor = display.get(product_id, self._display_factors[-1])
 
             value = (
                 Decimal(product.getBaseDemand())
@@ -116,12 +116,8 @@ class Simulation:
         - 운영 종료 후 호출: ValueError 발생
         - 반환값: 당일 결과 dict (_daily_results에 저장하는 기록과 동일)
         """
-        if self.isFinished():
-            raise ValueError("The 7-day operation has already ended")
-
-        self.validateDisplayOrder(order)
         day_info = self.getDayInfo()
-        demand = self.generateDemand(order)
+        demand = self._calculateDemand(day_info, order)
 
         sold = {}
         lost = {}
@@ -145,7 +141,6 @@ class Simulation:
             "total_revenue": sum(revenue.values()),
         }
         self._daily_results.append(result)
-        self._current_day += 1
 
         if self.isFinished():
             self._inventory.returnStock()
@@ -154,7 +149,7 @@ class Simulation:
 
     def isFinished(self):
         """7일간의 운영 종료 여부 반환"""
-        return self._current_day >= len(self._weekday_schedule)
+        return len(self._daily_results) >= len(self._weekday_schedule)
 
     def getFinalResults(self):
         """7일간의 운영 결과 집계
@@ -164,23 +159,21 @@ class Simulation:
         - lost: 상품별 품절로 놓친 판매량
         - remaining: 상품별 창고 반환 전 잔여 재고 (마지막 영업일 종료 시점)
         """
-        product_ids = [product.getProductId() for product in self._products]
-        sold = {product_id: 0 for product_id in product_ids}
-        lost = {product_id: 0 for product_id in product_ids}
-        for result in self._daily_results:
-            for product_id in product_ids:
-                sold[product_id] += result["sold"][product_id]
-                lost[product_id] += result["lost"][product_id]
+        def totals(field):
+            return {
+                pid: sum(day[field][pid] for day in self._daily_results)
+                for pid in self._product_ids
+            }
 
         if self._daily_results:
             remaining = dict(self._daily_results[-1]["remaining"])
         else:
-            remaining = {product_id: self._inventory.getStock(product_id) for product_id in product_ids}
+            remaining = {pid: self.getStock(pid) for pid in self._product_ids}
 
         return {
             "total_revenue": sum(result["total_revenue"] for result in self._daily_results),
-            "sold": sold,
-            "lost": lost,
+            "sold": totals("sold"),
+            "lost": totals("lost"),
             "remaining": remaining,
         }
 
@@ -191,8 +184,7 @@ class Simulation:
         - 이후 선택하는 진열 순위에 따라 수요 재계산
         """
         self._inventory.reset()
-        self._current_day = 0
-        self._daily_results = []
+        self._daily_results.clear()
 
     def getProducts(self):
         """Product 객체 리스트 반환"""
@@ -215,11 +207,13 @@ class Simulation:
         if self.isFinished():
             raise ValueError("The 7-day operation has already ended")
 
-        temperature, temperature_band = self._temperature_schedule[self._current_day]
+        # 이미 마감한 영업일 수가 다음 일정의 인덱스다.
+        index = len(self._daily_results)
+        temperature, temperature_band = self._temperature_schedule[index]
         return {
-            "day": self._current_day + 1,
-            "weekday": self._weekday_schedule[self._current_day],
-            "weather": self._weather_schedule[self._current_day],
+            "day": index + 1,
+            "weekday": self._weekday_schedule[index],
+            "weather": self._weather_schedule[index],
             "temperature": temperature,
             "temperature_band": temperature_band,
         }
@@ -230,11 +224,7 @@ class Simulation:
 
     def getInStockProductIds(self):
         """팝업스토어 재고가 1개 이상인 상품 ID 목록 반환 (상품 등록 순서)"""
-        return [
-            product.getProductId()
-            for product in self._products
-            if self._inventory.getStock(product.getProductId()) > 0
-        ]
+        return [pid for pid in self._product_ids if self.getStock(pid) > 0]
 
     def getWarehouseStock(self, product_id):
         """해당 상품의 창고 재고량 반환"""

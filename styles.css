@@ -1,0 +1,267 @@
+/* 초기 재고 배분과 일별 운영 */
+.screen-title, .hint-row, .allocation-bar { align-items: center; }
+.product-grid, .product-overview, .daily-layout {
+    display: grid !important;
+    align-items: stretch !important;
+}
+.product-overview { grid-template-columns: 40% minmax(0, 1fr); gap: 6px !important; }
+.daily-layout { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.product-card {
+    border: 1px solid var(--block-border-color);
+    border-radius: 12px !important;
+    background: var(--block-background-fill) !important;
+    padding: 14px !important;
+    justify-content: space-between;
+    height: 100%;
+}
+.product-info, .stock-list, .capacity, .sales-summary, .performance {
+    color: var(--body-text-color);
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+}
+.product-info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 144px;
+}
+.product-info b, .stock-list b { color: #873858; }
+.dark .product-info b, .dark .stock-list b { color: #e0a2bc; }
+.product-info span { margin-top: auto; font-size: 18px; font-weight: 600; }
+.product-info small, .stock-list > div:first-child span { font-size: 13px; }
+.allocation-controls { align-items: end; gap: 8px !important; }
+.allocation-controls button { margin-bottom: 12px; }
+.allocation-bar {
+    position: sticky !important;
+    bottom: 0;
+    z-index: 5;
+    padding: 12px 16px;
+    background: var(--block-background-fill);
+    border: 1px solid var(--block-border-color);
+    border-radius: 12px;
+    box-shadow: 0 -4px 16px #3010200a;
+}
+.capacity > div, .stock-list > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.capacity.over-limit { color: #ae233c; }
+.dark .capacity.over-limit { color: #ffb4bc; }
+.capacity progress, .stock-list progress, .day-progress {
+    display: block;
+    appearance: none;
+    border: none;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--border-color-primary);
+    --fill: #873858;
+    width: 100%;
+    height: 7px;
+    margin-top: 6px;
+}
+.over-limit progress { --fill: #ce2038; }
+progress.day-progress::-webkit-progress-bar, :is(.capacity, .stock-list) progress::-webkit-progress-bar {
+    background: transparent;
+}
+progress.day-progress::-webkit-progress-value, :is(.capacity, .stock-list) progress::-webkit-progress-value {
+    background: var(--fill);
+}
+progress.day-progress::-moz-progress-bar, :is(.capacity, .stock-list) progress::-moz-progress-bar {
+    background: var(--fill);
+}
+.stock-list {
+    display: grid;
+    height: 100%;
+    align-items: center;
+    border-radius: 12px;
+    border: 1px solid var(--block-border-color);
+    padding: 0 16px;
+}
+.stock-list > div { padding: 10px 0; }
+.stock-list > div + div {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 48px 1fr 84px;
+    gap: 12px;
+    border-top: 1px solid var(--block-border-color);
+}
+.stock-list img { width: 48px; height: 44px; object-fit: contain; border-radius: 6px; }
+.stock-list span:last-child { text-align: right; }
+.day-viewer:not(:has(.sales-summary)) { display: none !important; }
+.sales-summary { display: flex; align-items: center; gap: 12px 32px; flex-wrap: wrap; }
+.sales-summary > div { display: grid; gap: 4px; }
+.sales-summary > div:first-child { margin-right: auto; }
+.sales-summary strong { font-size: 18px; }
+.performance {
+    margin: 14px 0;
+    padding: 16px;
+    background: #f8f5f6;
+    border-radius: 12px;
+    line-height: 1.6;
+}
+.dark .performance { background: var(--panel-background-fill); }
+@media (max-width: 1060px) {
+    .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+    .product-grid { grid-template-columns: 1fr; }
+    .allocation-bar { gap: 8px !important; padding: 10px; }
+    .allocation-bar > :first-child { flex-basis: 100%; }
+    .allocation-bar button { flex-grow: 1 !important; min-width: 90px !important; }
+    .sales-summary { gap: 10px; justify-content: space-between; }
+    .sales-summary > div:first-child { width: 100%; }
+    .sales-summary strong { font-size: 16px; }
+    .stock-list { padding: 0 10px; font-size: 12px; }
+    .stock-list > div + div { grid-template-columns: 38px 1fr 70px; gap: 8px; }
+    .day-nav-row { gap: 6px !important; }
+}
+
+.day-nav-row { justify-content: center; }
+.day-nav-row button { font-size: 14px; padding-inline: 6px; }
+
+/* 홈 화면과 공통 지표 카드 */
+.home-actions { align-items: center; }
+.home-metrics, .insights {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    font-variant-numeric: tabular-nums;
+    color: var(--body-text-color);
+}
+.home-metrics > div {
+    display: grid;
+    gap: 6px;
+    padding: 18px 20px;
+    border: 1px solid var(--block-border-color);
+    border-radius: 12px;
+    background: var(--block-background-fill);
+    font-size: 14px;
+    font-weight: 500;
+}
+.home-metrics > div:nth-child(2) { background: #6d2944; color: white; border-color: #6d2944; }
+.home-metrics > div:nth-child(2) > * { color: white; }
+.home-metrics strong { font-size: clamp(19px, 2.3vw, 28px); line-height: 1.2; }
+.home-note { margin-top: 12px; color: var(--body-text-color); }
+.history-detail-panel { padding: 18px !important; }
+.history-total-text { overflow-x: auto; }
+.history-total-text table {
+    width: 100%;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    background: var(--block-background-fill);
+}
+.insights { grid-template-columns: 1.2fr 1fr; }
+.strategy { display: grid; align-content: start; gap: 10px; }
+.strategy-name { font-weight: 600; margin-top: 4px; }
+.strategy-metric {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 1px solid var(--block-border-color);
+    padding-bottom: 8px;
+    font-size: 14px;
+}
+.strategy small { display: block; font-size: 13px; color: #625b65; }
+.dark .strategy small { color: #cfc6d0; }
+.strategy-metric b { font-size: 17px; }
+.csv-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 14px; }
+.csv-links a {
+    background: var(--block-background-fill);
+    border: 1px solid var(--block-border-color);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.csv-links a:hover { border-color: currentColor; }
+@media (max-width: 800px) {
+    .daily-layout, .insights, .home-metrics { grid-template-columns: 1fr; gap: 8px; }
+    .home-metrics > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px;
+    }
+    .history-detail-panel { padding: 8px !important; }
+    .history-total-text table :is(th, td) { padding: 7px 4px; font-size: 12px; }
+    .csv-links > span { width: 100%; }
+    .csv-links a { font-size: 13px; padding: 8px; }
+    .home-actions h2 { font-size: 18px; white-space: nowrap; }
+    .home-actions button { flex-grow: 1 !important; min-width: 140px !important; }
+}
+.history-total-text table :is(th, td) { border-color: var(--block-border-color); text-align: right; }
+.history-total-text table :is(th, td):first-child { text-align: left; }
+.history-total-text th { background: var(--background-fill-secondary); }
+.history-delete-row { justify-content: flex-end; }
+.history-delete-row button { color: #982533; }
+.dark .history-delete-row button { color: #ffb4bc; }
+.history-detail-panel { background: #f8f5f6; }
+.dark .history-detail-panel { background: var(--panel-background-fill); }
+.history-total-text:has(span.md:empty) { display: none; }
+
+/* 일별 매출 그래프와 판매 전략 */
+.revenue-chart { display: grid; align-items: center; }
+.revenue-chart, .strategy {
+    padding: 14px;
+    background: var(--block-background-fill);
+    border: 1px solid var(--block-border-color);
+    border-radius: var(--block-radius);
+    color: var(--body-text-color);
+    font-variant-numeric: tabular-nums;
+}
+.revenue-row {
+    display: grid;
+    grid-template-columns: 5.5em minmax(0, 1fr) 7em;
+    gap: 8px;
+    align-items: center;
+    font-size: clamp(12px, 2vw, 14px);
+    padding: 4px 0;
+}
+.revenue-row.is-selected { font-weight: bold; background: var(--background-fill-secondary); }
+.revenue-row span:last-child { text-align: right; }
+.revenue-track { background: var(--border-color-primary); border-radius: 4px; }
+.revenue-bar { height: 10px; border-radius: 4px; background: #873858; }
+.dark .revenue-bar { background: #e0a2bc; }
+.revenue-bar.series-1 { background: #287e7b; }
+.dark .revenue-bar.series-1 { background: #72c9bf; }
+
+/* 기온별 옷차림 힌트와 팝업 */
+.hint-row button.hint-button {
+    background: #fef3c7;
+    border-color: #fcd34d;
+    color: #78350f;
+}
+.hint-row button.hint-button:hover { background: #fde68a; }
+.dark .hint-row button.hint-button {
+    background: #78350f;
+    border-color: #b45309;
+    color: #fef3c7;
+}
+.dark .hint-row button.hint-button:hover { background: #92400e; }
+.hint-popup {
+    position: fixed !important;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+}
+.hint-popup-box {
+    flex: 0 0 auto !important;
+    width: min(460px, 90vw);
+    min-width: 0 !important;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 16px;
+    border-radius: var(--radius-lg);
+    background: var(--background-fill-primary);
+    box-shadow: var(--shadow-drop-lg);
+}

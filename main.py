@@ -15,7 +15,6 @@ from data import (
     WEEKDAY_FACTORS,
     WEEKDAY_SCHEDULE,
 )
-from gui import ApplicationGUI
 from inventory import Inventory
 from product import Product
 from simulation import Simulation
@@ -44,6 +43,9 @@ def createSimulation():
 
 def main():
     """Simulation 객체 생성 후 기온 구간 라벨과 함께 ApplicationGUI에 전달, Gradio 앱 실행"""
+    # 시뮬레이션 계산과 테스트에는 Gradio가 필요 없다.
+    from gui import ApplicationGUI
+
     simulation = createSimulation()
     app = ApplicationGUI(simulation, TEMPERATURE_BAND_LABELS)
     app.launch()
