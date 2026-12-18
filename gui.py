@@ -5,6 +5,7 @@
 - 진행 단계에 따라 해당 화면 영역만 표시
 - 진행 중인 도전은 세션별로 관리하고 완료한 도전은 같은 브라우저에 저장
 - 7일 운영을 마친 도전의 최종 결과와 일별 결과를 저장해 홈 화면에서 도전별로 확인
+- 홈에서 최고·평균 매출과 판매 전략 지표를 확인하고 도전별 7일 기록을 CSV로 다운로드
 - 도전 중 홈으로 이동 후 이어하기 가능 (진행 중인 도전의 화면 번호를 gr.State로 관리)
 - 입력 오류는 gr.Warning 팝업 알림으로 안내
 - 일별 운영 화면의 힌트 버튼으로 기온별 옷차림 이미지 팝업 표시 (숨긴 화면 영역을 CSS로 화면 위에 표시)
@@ -12,8 +13,12 @@
 - 기본 테마의 대표색·보조색을 버건디로 통일 (주요 버튼, 선택 강조, 입력란 테두리, 링크 등)
 """
 
+import base64
+import csv
+import io
 import os
 import time
+from html import escape
 
 import gradio as gr
 
@@ -60,25 +65,94 @@ TEMPERATURE_GUIDE_IMAGE = "images/temperature_guide.png"
 # - 바깥 영역: 화면 전체를 어둡게 덮는 배경, 가운데 정렬
 # - 안쪽 상자: 테마 배경색 사용 (다크 모드 대응), 화면보다 길면 상자 안에서 스크롤
 # - 힌트 버튼 줄은 좌측 정렬, Day별 결과 보기의 이전 날·다음 날 버튼 줄은 가운데 정렬
-# - 홈 화면 도전 상세의 선택란 줄은 좌측 정렬
-# - 홈 화면 도전 상세 패널: 기본 패널보다 한 단계 진한 연회색 (다크 모드는 기본 패널색 유지)
-# - 홈 화면 도전 상세의 결과 요약 칸: 내용이 비어 있으면(기록 없음) 숨겨 선택란과 결과 표 사이 간격 축소
+# - 홈 화면: 지표 카드, 상세 패널, 매출 그래프와 전략 분석, CSV 다운로드
 # - 힌트 버튼: 다른 버튼과 구분되도록 연노랑 표시 (다크 모드에서는 어두운 황토 배경)
 HINT_POPUP_CSS = """
 .hint-row { justify-content: flex-start; }
 .day-nav-row { justify-content: center; }
-.history-detail-row { justify-content: flex-start; max-width: 760px; }
-.history-total-text table { font-variant-numeric: tabular-nums; background: var(--block-background-fill); }
+.home-actions { align-items: center; }
+.home-metrics, .insights {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    font-variant-numeric: tabular-nums;
+    color: var(--body-text-color);
+}
+.home-metrics > div {
+    display: grid;
+    gap: 6px;
+    padding: 18px 20px;
+    border: 1px solid var(--block-border-color);
+    border-radius: 12px;
+    background: var(--block-background-fill);
+    font-size: 14px;
+    font-weight: 500;
+}
+.home-metrics > div:nth-child(2) { background: #6d2944; color: white; border-color: #6d2944; }
+.home-metrics > div:nth-child(2) > * { color: white; }
+.home-metrics strong { font-size: clamp(19px, 2.3vw, 28px); line-height: 1.2; }
+.home-note { margin-top: 12px; color: var(--body-text-color); }
+.history-detail-panel { padding: 18px !important; }
+.history-total-text { overflow-x: auto; }
+.history-total-text table {
+    width: 100%;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    background: var(--block-background-fill);
+}
+.insights { grid-template-columns: 1.2fr 1fr; }
+.strategy { display: grid; align-content: start; gap: 10px; }
+.strategy-name { font-weight: 600; margin-top: 4px; }
+.strategy-metric {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 1px solid var(--block-border-color);
+    padding-bottom: 8px;
+    font-size: 14px;
+}
+.strategy small { display: block; font-size: 13px; color: #625b65; }
+.dark .strategy small { color: #cfc6d0; }
+.strategy-metric b { font-size: 17px; }
+.csv-links { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 14px; }
+.csv-links a {
+    background: var(--block-background-fill);
+    border: 1px solid var(--block-border-color);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.csv-links a:hover { border-color: currentColor; }
+@media (max-width: 800px) {
+    .insights, .home-metrics { grid-template-columns: 1fr; gap: 8px; }
+    .home-metrics > div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px;
+    }
+    .history-detail-panel { padding: 8px !important; }
+    .history-total-text table :is(th, td) { padding: 7px 4px; font-size: 12px; }
+    .csv-links > span { width: 100%; }
+    .csv-links a { font-size: 13px; padding: 8px; }
+    .home-actions h2 { font-size: 18px; white-space: nowrap; }
+    .home-actions button { flex-grow: 1 !important; min-width: 140px !important; }
+}
 .history-total-text table :is(th, td) { border-color: var(--block-border-color); text-align: right; }
 .history-total-text table :is(th, td):first-child { text-align: left; }
 .history-total-text th { background: var(--background-fill-secondary); }
-.history-delete-row { justify-content: flex-start; }
+.history-delete-row { justify-content: flex-end; }
 .history-delete-row button { color: #982533; }
 .dark .history-delete-row button { color: #ffb4bc; }
-.history-detail-panel { background: #f3f4f6; }
+.history-detail-panel { background: #f8f5f6; }
 .dark .history-detail-panel { background: var(--panel-background-fill); }
 .history-total-text:has(span.md:empty) { display: none; }
-.revenue-chart {
+.revenue-chart { display: grid; align-items: center; }
+.revenue-chart, .strategy {
     padding: 14px;
     background: var(--block-background-fill);
     border: 1px solid var(--block-border-color);
@@ -135,7 +209,7 @@ HINT_POPUP_CSS = """
 """
 
 # 홈 화면: 도전 기록이 없을 때 안내 문구
-NO_HISTORY_TEXT = "No challenges yet. Press **New Challenge** to start."
+NO_HISTORY_TEXT = "No challenges yet. Press New Challenge to start."
 
 # 홈 화면 이어하기 버튼 HTML id (새 도전 확인창에서 진행 중인 도전 여부 확인에 사용)
 CONTINUE_BUTTON_ID = "continue-challenge-button"
@@ -426,14 +500,30 @@ def _numberedHistory(history):
     return dict(enumerate(history, start=1))
 
 
+def _dashboard(history, message):
+    """현재 남은 완료 기록의 도전 수, 최고 매출, 평균 매출을 표시한다."""
+    revenues = [record["total_revenue"] for record in history]
+    best = _formatWon(max(revenues)) if revenues else "—"
+    average = _formatWon(round(sum(revenues) / len(revenues))) if revenues else "—"
+    cards = (
+        ("Completed Challenges", f"{len(history):,}"),
+        ("Highest Revenue", best),
+        ("Average Revenue", average),
+    )
+    html = "".join(f'<div><span>{label}</span><strong>{value}</strong></div>' for label, value in cards)
+    note = f'<div class="home-note">{escape(message)}</div>' if message else ""
+    return f'<div class="home-metrics">{html}</div>{note}'
+
+
 def _historyRows(records):
     """도전 기록 목록 표 데이터 반환 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
 
-    - 행 순서: 도전 순서
+    - 도전 순서대로 표시하고 최고 매출은 동점까지 모두 표시한다.
     """
+    best = max((record["total_revenue"] for record in records.values()), default=None)
     return [
         [
-            _challengeName(number),
+            _challengeName(number) + (" 🏆" if final_results["total_revenue"] == best else ""),
             _formatWon(final_results["total_revenue"]),
             sum(final_results["sold"].values()),
             sum(final_results["lost"].values()),
@@ -484,8 +574,90 @@ def _comparisonText(challenges, day):
     return "\n".join(lines)
 
 
+def _rate(sold, total):
+    """판매율과 소진율은 분모가 0이면 계산하지 않는다."""
+    return f"{sold / total:.1%}" if total else "—"
+
+
+def _strategyAnalysis(products, challenges, day):
+    """선택 기간의 수요 충족률, 기초 재고 소진율, 품절 손실 추정액을 도전별로 계산한다.
+
+    - 재입고가 없어 기초 재고는 해당 기간 판매량과 기말 재고의 합이다.
+    - 품절 손실은 상품별로 놓친 수량에 판매가를 곱한 금액의 합이다.
+    """
+    period = f"Day {day}" if day else "All 7 Days"
+    html = [f'<div class="strategy"><strong>Sales Strategy · {period}</strong>']
+    for number, record in challenges:
+        result = record["daily_results"][day - 1] if day else record
+        sold = sum(result["sold"].values())
+        lost = sum(result["lost"].values())
+        stock = sold + sum(result["remaining"].values())
+        losses = {p.getProductId(): result["lost"][p.getProductId()] * p.getPrice() for p in products}
+        missed = sum(losses.values())
+        if len(challenges) > 1:
+            html.append(f'<div class="strategy-name">{_challengeName(number)}</div>')
+        for label, value, note in (
+            ("Demand Fulfilled", _rate(sold, sold + lost), f"{sold:,} of {sold + lost:,} requested units"),
+            ("Sell-through", _rate(sold, stock), f"{sold:,} of {stock:,} opening units"),
+            ("Est. Lost Revenue", _formatWon(missed), f"{lost:,} unfilled units at listed prices"),
+        ):
+            html.append(f'<div class="strategy-metric"><div>{label}<small>{note}</small></div><b>{value}</b></div>')
+        if missed:
+            top = max(losses, key=losses.get)
+            html.append(f'<small>Largest shortfall · {escape(top)} · {_formatWon(losses[top])}</small>')
+    return "".join(html) + "</div>"
+
+
+def _challengeCsv(products, record, number):
+    """한 도전의 전체 영업일을 상품별로 내보낸다. 원화·수량은 스프레드시트용 숫자로 유지."""
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow([
+        "Challenge", "Day", "Weekday", "Weather", "Temperature (°C)", "Product ID", "Product",
+        "Unit Price (KRW)", "Initial Stock", "Opening Stock", "Display Rank", "Demand", "Sold",
+        "Lost Sales", "Revenue (KRW)", "Est. Lost Revenue (KRW)", "Remaining",
+    ])
+    for day, result in enumerate(record["daily_results"], start=1):
+        for product in products:
+            pid = product.getProductId()
+            price = product.getPrice()
+            order = result["order"]
+            sold = result["sold"][pid]
+            remaining = result["remaining"][pid]
+            lost = result["lost"][pid]
+            row = [
+                number, day, result["weekday"], result["weather"], result["temperature"], pid,
+                product.getName(), price, record["sold"][pid] + record["remaining"][pid],
+                sold + remaining, order.index(pid) + 1 if pid in order else "",
+                result["demand"][pid], sold, lost, result["revenue"][pid], lost * price, remaining,
+            ]
+            # 브라우저 저장소에서 읽은 문자열이 스프레드시트 수식으로 실행되지 않도록 처리
+            writer.writerow(
+                "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")) else v
+                for v in row
+            )
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def _historyInsights(simulation, challenges, day):
+    """서버에 사용자 파일을 남기지 않고 각 도전의 7일 CSV를 다운로드 링크로 제공한다."""
+    products = simulation.getProducts()
+    links = []
+    for number, record in challenges:
+        content = base64.b64encode(_challengeCsv(products, record, number)).decode("ascii")
+        links.append(
+            f'<a download="challenge-{number}-7-days.csv" href="data:text/csv;base64,{content}">'
+            f'↓ {_challengeName(number)} CSV</a>'
+        )
+    return (
+        f'<div class="insights">{_revenueChart(challenges, day)}'
+        f'{_strategyAnalysis(products, challenges, day)}</div>'
+        f'<div class="csv-links"><span>Download all 7 days</span>{"".join(links)}</div>'
+    )
+
+
 def _historyDetailUpdates(simulation, records, number, day, compare, temperature_band_labels):
-    """도전·기간 선택에 따라 요약, 상품별 표, 그래프 갱신. 비교 시 상품별로 행을 묶어 표시."""
+    """도전·기간 선택에 따라 요약, 상품별 표, 분석과 CSV 링크 갱신. 비교 시 상품별로 행을 묶어 표시."""
     if number not in records or day is None:
         return "", [], ""
     challenge = records[number]
@@ -513,7 +685,7 @@ def _historyDetailUpdates(simulation, records, number, day, compare, temperature
         text = _dayResultText(challenge["daily_results"], day, temperature_band_labels)
     else:
         text = _finalResultText(challenge)
-    return text, {"headers": headers, "data": rows}, _revenueChart(challenges, day)
+    return text, {"headers": headers, "data": rows}, _historyInsights(simulation, challenges, day)
 
 
 def _compareDropdown(records, number, compare=0):
@@ -536,38 +708,31 @@ def _progressText(simulation, history, progress):
         stage = "Allocation"
     else:
         stage = f"Day {len(simulation.getDailyResults()) + 1}"
-    return f"**{_challengeName(len(history) + 1)} in progress · {stage}**"
+    return f"{_challengeName(len(history) + 1)} in progress · {stage}"
 
 
 def _homeUpdates(simulation, history, progress, temperature_band_labels):
     """홈 화면 값 반환
 
     - progress: 진행 중인 도전의 화면 번호 (None: 없음)
-    - 안내 문구: 완료한 도전 수 (기록·진행 중인 도전 모두 없으면 시작 안내), 진행 중인 도전 안내 추가
-    - 이어하기 버튼: 진행 중인 도전이 있을 때만 표시
-    - 새 도전 버튼: 진행 중인 도전이 있으면 보조 버튼(회색), 없으면 주 버튼
-    - 기록 없음: 빈 목록 표, 도전·기간 선택란 비활성, 비교 선택란 숨김, 상세 비움
+    - 기록 없음: 시작 또는 진행 중 안내와 지표 카드만 표시하고 기존 상세 정보 비움
     - 기록 있음: 가장 최근 도전의 7일 종합 결과 표시
-    - 반환 순서: 안내 문구, 이어하기 버튼, 새 도전 버튼, 삭제 버튼 영역, 목록 표, 도전·기간·비교 선택란, 요약, 표, 그래프
+    - 반환 순서: 지표, 이어하기·새 도전 버튼, 기록 영역, 목록, 선택란 3개, 요약, 상품 표, 분석
     """
     in_progress = progress is not None
-    if history:
-        text = f"Completed challenges: {len(history)}"
-    elif in_progress:
-        text = "No completed challenges yet."
-    else:
-        text = NO_HISTORY_TEXT
-    if in_progress:
-        text += "\n\n" + _progressText(simulation, history, progress)
-    buttons = (
+    message = _progressText(simulation, history, progress) if in_progress else ""
+    if not history and not in_progress:
+        message = NO_HISTORY_TEXT
+    overview = (
+        _dashboard(history, message),
         gr.Button(visible=in_progress),
         gr.Button(variant="secondary" if in_progress else "primary"),
-        gr.Row(visible=bool(history)),
+        gr.Column(visible=bool(history)),
     )
 
     if not history:
         return (
-            text, *buttons, [],
+            *overview, [],
             gr.Dropdown(choices=[], value=None, interactive=False),
             gr.Dropdown(choices=[], value=None, interactive=False),
             _compareDropdown({}, None), "", [], "",
@@ -581,8 +746,7 @@ def _homeUpdates(simulation, history, progress, temperature_band_labels):
         for result in history[-1]["daily_results"]
     ]
     return (
-        text,
-        *buttons,
+        *overview,
         _historyRows(records),
         gr.Dropdown(choices=choices, value=latest, interactive=True),
         gr.Dropdown(choices=periods, value=0, interactive=True),
@@ -610,18 +774,18 @@ class ApplicationGUI:
         self._progress_state = None     # 세션별 진행 중인 도전의 화면 번호 gr.State (None: 없음)
         self._confirm_checkbox = None   # 새 도전·기록 삭제 확인창 결과 전달용 숨김 체크박스
         self._home_screen = None        # 홈 화면 영역
-        self._home_text = None          # 완료한 도전 수 또는 시작 안내, 진행 중인 도전 안내
+        self._home_text = None          # 지표 카드와 진행 중인 도전 안내
         self._continue_button = None    # 이어하기 버튼 (진행 중인 도전이 있을 때만 표시)
         self._new_challenge_button = None
         self._history_table = None      # 도전 기록 목록 표
-        self._delete_row = None         # 완료 기록이 있을 때만 표시
+        self._history_section = None    # 완료 기록이 있을 때만 표시
         self._delete_selected = None
         self._delete_all = None
         self._history_dropdown = None   # 상세 결과를 볼 도전 선택란
         self._history_period = None     # 7일 종합 또는 영업일 선택란
         self._history_result_text = None  # 선택한 기간의 결과 요약
         self._history_compare = None    # 비교 대상 도전 선택란
-        self._history_chart = None      # 도전별 일일 매출 그래프
+        self._history_insights = None  # 매출 그래프, 전략 분석과 CSV 다운로드
         self._history_result_table = None # 선택한 도전의 상품별 결과 표
         self._allocation_screen = None  # 초기 재고 배분 화면 영역
         self._allocation_inputs = []    # 상품별 배분 수량 입력란 6개 (상품 순서)
@@ -646,47 +810,42 @@ class ApplicationGUI:
         self._result_home_button = None
 
     def showHomeScreen(self):
-        """홈 화면 구성
-
-        - 완료한 도전 수 (기록 없으면 시작 안내), 진행 중인 도전 안내
-        - 이어하기 버튼 (진행 중인 도전이 있을 때만 표시), 새 도전 버튼
-        - 도전 기록 목록 표 (도전, 총매출, 총판매량, 품절로 놓친 판매량)
-        - 도전·기간·비교 선택란과 선택한 도전 삭제·전체 기록 삭제 버튼
-        - 요약, 상품별 결과 표, 매출 그래프 표시
-        """
+        """홈 화면에 지표 카드, 완료 기록 목록, 도전별 상세·비교 영역을 표시한다."""
         with gr.Column(visible=(self._current_screen == HOME_SCREEN)) as screen:
-            gr.Markdown("## Home · My Challenges")
-            self._home_text = gr.Markdown(NO_HISTORY_TEXT)
-            with gr.Row():
+            with gr.Row(equal_height=True, elem_classes=["home-actions"]):
+                gr.Markdown("## My Challenges")
                 self._continue_button = gr.Button(
-                    "Continue Challenge", variant="primary", visible=False, elem_id=CONTINUE_BUTTON_ID
+                    "Continue Challenge", variant="primary", visible=False, elem_id=CONTINUE_BUTTON_ID,
+                    scale=0, min_width=180
                 )
-                self._new_challenge_button = gr.Button("New Challenge", variant="primary")
-            self._history_table = gr.Dataframe(
-                headers=HISTORY_HEADERS, label="Challenge History", interactive=False
-            )
+                self._new_challenge_button = gr.Button("New Challenge", variant="primary", scale=0, min_width=160)
+            self._home_text = gr.HTML(_dashboard([], NO_HISTORY_TEXT), apply_default_css=False)
+            with gr.Column(visible=False) as self._history_section:
+                self._history_table = gr.Dataframe(
+                    headers=HISTORY_HEADERS, label="Challenge History", interactive=False,
+                    max_height=250
+                )
+                with gr.Column(variant="panel", elem_classes=["history-detail-panel"]):
+                    gr.Markdown("### Results & Comparison")
+                    with gr.Row():
+                        self._history_dropdown = gr.Dropdown(
+                            choices=[], value=None, label="Challenge Details", interactive=False, min_width=190
+                        )
+                        self._history_period = gr.Dropdown(
+                            choices=[], value=None, label="View Results", interactive=False, min_width=190
+                        )
+                        self._history_compare = gr.Dropdown(
+                            choices=[], value=None, label="Compare with", visible=False, min_width=190
+                        )
+                    self._history_result_text = gr.Markdown(elem_classes=["history-total-text"])
+                    self._history_insights = gr.HTML(apply_default_css=False)
+                    self._history_result_table = gr.Dataframe(
+                        headers=FINAL_HEADERS, label="Results by Product", interactive=False
+                    )
+                    with gr.Row(elem_classes=["history-delete-row"]):
+                        self._delete_selected = gr.Button("Delete Selected", size="sm", scale=0, min_width=140)
+                        self._delete_all = gr.Button("Delete All History", size="sm", scale=0, min_width=140)
             gr.Markdown("Completed challenges are saved in this browser. Unfinished challenges reset on reload.")
-            with gr.Column(variant="panel", elem_classes=["history-detail-panel"]):
-                with gr.Row(elem_classes=["history-detail-row"]):
-                    self._history_dropdown = gr.Dropdown(
-                        choices=[], value=None, label="Challenge Details", interactive=False,
-                        scale=1, min_width=204
-                    )
-                    self._history_period = gr.Dropdown(
-                        choices=[], value=None, label="View Results", interactive=False,
-                        scale=1, min_width=204
-                    )
-                    self._history_compare = gr.Dropdown(
-                        choices=[], value=None, label="Compare with", visible=False, scale=1, min_width=204
-                    )
-                with gr.Row(visible=False, elem_classes=["history-delete-row"]) as self._delete_row:
-                    self._delete_selected = gr.Button("Delete Selected", size="sm", scale=0, min_width=140)
-                    self._delete_all = gr.Button("Delete All History", size="sm", scale=0, min_width=140)
-                self._history_result_text = gr.Markdown(elem_classes=["history-total-text"])
-                self._history_result_table = gr.Dataframe(
-                    headers=FINAL_HEADERS, label="Results by Product", interactive=False
-                )
-                self._history_chart = gr.HTML()
         self._home_screen = screen
 
     def showAllocationScreen(self):
@@ -1086,9 +1245,10 @@ class ApplicationGUI:
             history_inputs = [self._simulation_state, self._history_state, self._history_dropdown,
                               self._history_period, self._history_compare]
             detail_outputs = [self._history_compare, self._history_result_text,
-                              self._history_result_table, self._history_chart]
+                              self._history_result_table, self._history_insights]
             home_outputs = [self._home_text, self._continue_button, self._new_challenge_button,
-                            self._delete_row, self._history_table, self._history_dropdown, self._history_period, *detail_outputs]
+                            self._history_section, self._history_table, self._history_dropdown,
+                            self._history_period, *detail_outputs]
 
             demo.load(
                 self.handleHome,
